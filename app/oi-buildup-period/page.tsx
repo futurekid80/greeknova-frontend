@@ -365,7 +365,7 @@ export default function OIBuildupPeriod() {
 
         <div className="mt-8 bg-gray-900/20 border border-gray-800/40 rounded-xl p-4">
           <p className="text-xs text-gray-600">
-            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across the {period === 'weekly' ? '5' : '20'} trading day window to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement; use the search box to check any other stock. For educational purposes only — not investment advice.
+            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across the {period === 'weekly' ? '5' : '20'} trading day window to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement; use the search box to check any other stock. The window is always the full last {period === 'weekly' ? '5' : '20'} trading sessions; other sites may start from the new series after expiry, so their numbers can differ in expiry weeks. For educational purposes only — not investment advice.
           </p>
         </div>
       </div>

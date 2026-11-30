@@ -7,6 +7,7 @@ const API = 'https://api.greeknova.com'
 
 interface BuildupRow {
   symbol: string
+  trading_days?: number
   start_date: string
   end_date: string
   cumulative_oi_pct: number
@@ -35,6 +36,7 @@ const SIGNAL_META: Record<string, { color: string; bg: string; border: string; i
   SHORT_BUILDUP:  { color: 'text-red-400',     bg: 'bg-red-950/20',     border: 'border-red-700/50',     icon: '🐻', badgeBg: 'bg-red-950/60 border-red-700/50' },
   SHORT_COVERING: { color: 'text-cyan-400',    bg: 'bg-cyan-950/20',    border: 'border-cyan-700/50',     icon: '🔄', badgeBg: 'bg-cyan-950/60 border-cyan-700/50' },
   LONG_UNWINDING: { color: 'text-amber-400',   bg: 'bg-amber-950/20',   border: 'border-amber-700/50',    icon: '⚠️', badgeBg: 'bg-amber-950/60 border-amber-700/50' },
+  NEUTRAL:        { color: 'text-gray-300',    bg: 'bg-gray-900/30',    border: 'border-gray-700/60',     icon: '➖', badgeBg: 'bg-gray-900/60 border-gray-700/60' },
 }
 
 function fmt(n: number) {
@@ -147,6 +149,30 @@ export default function OIBuildupPeriod() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'STEALTH' | 'LONG_BUILDUP' | 'SHORT_BUILDUP' | 'SHORT_COVERING' | 'LONG_UNWINDING'>('all')
   const [historySymbol, setHistorySymbol] = useState<string | null>(null)
+  // Stock search: look up any stock, even one below the list's +/-2% cut-off or outside the top 30
+  const [query, setQuery] = useState('')
+  const [searched, setSearched] = useState<string | null>(null)
+  const [searchRow, setSearchRow] = useState<BuildupRow | null>(null)
+  const [searching, setSearching] = useState(false)
+
+  const runSearch = useCallback(async (sym: string, p: string) => {
+    const s = sym.trim().toUpperCase()
+    if (!s) return
+    setSearching(true)
+    setSearched(s)
+    try {
+      const res = await fetch(`${API}/oi-buildup-period?period=${p}&symbol=${encodeURIComponent(s)}`)
+      const json = await res.json()
+      // only trust the answer if the server confirms it searched this exact symbol
+      setSearchRow(json?.searched_symbol === s ? ((json?.results && json.results[0]) || null) : null)
+    } catch (e) {
+      console.error(e)
+      setSearchRow(null)
+    }
+    setSearching(false)
+  }, [])
+
+  const clearSearch = () => { setSearched(null); setSearchRow(null); setQuery('') }
 
   const fetchData = useCallback(async (p: string) => {
     setLoading(true)
@@ -161,6 +187,7 @@ export default function OIBuildupPeriod() {
   }, [])
 
   useEffect(() => { fetchData(period) }, [period, fetchData])
+  useEffect(() => { if (searched) runSearch(searched, period) }, [period])  // keep the searched stock in step with Weekly/Monthly
 
   const filtered = (data?.results || []).filter(r => {
     if (filter === 'all') return true
@@ -237,6 +264,49 @@ export default function OIBuildupPeriod() {
           </div>
         )}
 
+        {/* Stock search */}
+        <form
+          onSubmit={e => { e.preventDefault(); runSearch(query, period) }}
+          className="flex items-center gap-2 mb-5 flex-wrap"
+        >
+          <input
+            value={query}
+            onChange={e => setQuery(e.target.value.toUpperCase())}
+            placeholder="Search any stock (e.g. APOLLOHOSP)"
+            className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 w-64 focus:outline-none focus:border-gray-500"
+          />
+          <button type="submit" disabled={!query.trim() || searching}
+            className="px-4 py-2 rounded-lg text-sm font-semibold border bg-white text-gray-900 border-white disabled:opacity-40">
+            {searching ? 'Searching…' : 'Search'}
+          </button>
+          {searched && (
+            <button type="button" onClick={clearSearch} className="text-xs text-gray-400 hover:text-white underline">Clear</button>
+          )}
+        </form>
+
+        {searched && (
+          <div className="mb-6">
+            <p className="text-xs text-gray-500 mb-2">
+              {period === 'weekly' ? 'Weekly' : 'Monthly'} result for <span className="text-gray-300 font-semibold">{searched}</span>
+            </p>
+            {searching ? (
+              <div className="h-32 md:w-1/3 bg-gray-900/40 rounded-xl animate-pulse" />
+            ) : searchRow ? (
+              <div className="md:w-1/3">
+                <BuildupCard r={searchRow} onSymbolClick={setHistorySymbol} />
+                {(searchRow.signal_type === 'NEUTRAL' || Math.abs(searchRow.cumulative_oi_pct) < 2) && (
+                  <p className="text-[11px] text-gray-500 mt-2">This stock is not in the list below: its OI move is under ±2% or has no clear signal in this period.</p>
+                )}
+                <p className="text-[11px] text-gray-600 mt-1">{fmtDate(searchRow.start_date)} → {fmtDate(searchRow.end_date)}{searchRow.trading_days ? ` · ${searchRow.trading_days} trading days` : ""}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500 border border-gray-800/60 rounded-xl px-4 py-3 md:w-2/3">
+                No {period} data for {searched}. Check the spelling (use the NSE symbol), or the stock may be newly added to F&amp;O. New stocks are left out until they have enough history.
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-2 mb-5 flex-wrap">
           {(['all', 'STEALTH', 'LONG_BUILDUP', 'SHORT_BUILDUP', 'SHORT_COVERING', 'LONG_UNWINDING'] as const).map(f => (
             <button
@@ -267,7 +337,7 @@ export default function OIBuildupPeriod() {
 
         <div className="mt-8 bg-gray-900/20 border border-gray-800/40 rounded-xl p-4">
           <p className="text-xs text-gray-600">
-            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across the {period === 'weekly' ? '5' : '20'} trading day window to get a true cumulative change. Only symbols with at least ±2% cumulative OI movement are shown. For educational purposes only — not investment advice.
+            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across the {period === 'weekly' ? '5' : '20'} trading day window to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement; use the search box to check any other stock. For educational purposes only — not investment advice.
           </p>
         </div>
       </div>

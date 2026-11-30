@@ -79,6 +79,7 @@ export default function CPRScreener() {
   const [virginOnly, setVirginOnly] = useState(false)
   const [oiOnly, setOiOnly] = useState(false)
   const [sortBy, setSortBy] = useState<'squeeze' | TF>('squeeze')
+  const [view, setView] = useState<'list' | 'map'>('list')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -245,11 +246,66 @@ export default function CPRScreener() {
           </div>
         )}
 
+        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <div className="flex items-center bg-gray-900 border border-gray-700 rounded-lg overflow-hidden">
+            {(['list', 'map'] as const).map(v => (
+              <button key={v} onClick={() => setView(v)}
+                className={`px-3 py-1.5 text-xs font-bold ${view === v ? 'bg-white text-gray-900' : 'text-gray-400 hover:text-white'}`}>
+                {v === 'list' ? '☰ List' : '🫧 Squeeze map'}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="text-xs text-gray-600 mb-3">
           {shown.length} symbols · {sortBy === 'squeeze' ? 'Narrow on most timeframes first, then narrowest' : `Narrowest ${TF_NAME[sortBy].toLowerCase()} CPR first`}
         </p>
 
-        {loading && rows.length === 0 ? (
+
+        {view === 'map' && shown.length > 0 && (() => {
+          const LANES: [string, string][] = [
+            ['DWM', 'Narrow on all 3 (Daily + Weekly + Monthly)'],
+            ['WM', 'Weekly + Monthly'], ['DW', 'Daily + Weekly'], ['DM', 'Daily + Monthly'],
+            ['W', 'Weekly only'], ['M', 'Monthly only'], ['D', 'Daily only'],
+          ]
+          const groups: Record<string, Row[]> = {}
+          for (const r of shown) {
+            const key = narrowTFs(r).join('')
+            if (key) (groups[key] ||= []).push(r)
+          }
+          const chip = (r: Row) => {
+            const n = narrowTFs(r)
+            const ref = r.tf[n[n.length - 1]]!
+            const tone = ref.cpr_position === 'ABOVE_CPR' ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300'
+              : ref.cpr_position === 'BELOW_CPR' ? 'bg-red-950/70 border-red-700 text-red-300'
+              : 'bg-amber-950/60 border-amber-700 text-amber-300'
+            const extreme = n.some(k => r.tf[k]!.width_priority === 1)
+            const arrow = ref.cpr_position === 'ABOVE_CPR' ? '↑' : ref.cpr_position === 'BELOW_CPR' ? '↓' : '⟷'
+            return (
+              <button key={r.symbol} onClick={() => router.push(`/stock/${r.symbol}`)}
+                title={`${r.symbol} · ${readNote(r)}`}
+                className={`border rounded-full px-3 py-1 text-xs font-bold hover:brightness-125 ${tone} ${extreme ? 'ring-2 ring-red-500/60' : ''}`}>
+                {r.symbol} <span className="opacity-80">{arrow}</span>
+              </button>
+            )
+          }
+          const any = LANES.some(([k]) => groups[k]?.length)
+          return (
+            <div className="space-y-3">
+              {LANES.filter(([k]) => groups[k]?.length).map(([k, label]) => (
+                <div key={k} className="bg-gray-900/30 border border-gray-800 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-gray-400 mb-2">{label} <span className="text-gray-600">· {groups[k].length}</span></p>
+                  <div className="flex flex-wrap gap-2">{groups[k].map(chip)}</div>
+                </div>
+              ))}
+              {!any && <p className="text-xs text-gray-600">No narrow CPR among the symbols shown.</p>}
+              <p className="text-[11px] text-gray-600">
+                Chip colour = where price sits versus the longest narrow CPR: <span className="text-emerald-400">green ↑ above</span> · <span className="text-red-400">red ↓ below</span> · <span className="text-amber-400">amber ⟷ inside</span>. Red ring = extremely narrow. Tap a chip to open the stock.
+              </p>
+            </div>
+          )
+        })()}
+
+        {view === 'map' ? null : loading && rows.length === 0 ? (
           <div className="space-y-2">{[1, 2, 3, 4, 5, 6].map(i => <div key={i} className="h-14 bg-gray-900/30 border border-gray-800 rounded-xl animate-pulse" />)}</div>
         ) : shown.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 border border-gray-800/50 rounded-2xl">

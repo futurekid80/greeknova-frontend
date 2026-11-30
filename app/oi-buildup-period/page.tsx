@@ -2,6 +2,7 @@
 import Navbar from '@/components/Navbar'
 import SignalHistoryPopup from '@/components/SignalHistoryPopup'
 import { useState, useEffect, useCallback } from 'react'
+import { ALL_SYMBOLS } from '@/lib/symbols'
 
 const API = 'https://api.greeknova.com'
 
@@ -154,6 +155,7 @@ export default function OIBuildupPeriod() {
   const [searched, setSearched] = useState<string | null>(null)
   const [searchRow, setSearchRow] = useState<BuildupRow | null>(null)
   const [searching, setSearching] = useState(false)
+  const [suggestions, setSuggestions] = useState<string[]>([])
 
   const runSearch = useCallback(async (sym: string, p: string) => {
     const s = sym.trim().toUpperCase()
@@ -165,14 +167,16 @@ export default function OIBuildupPeriod() {
       const json = await res.json()
       // only trust the answer if the server confirms it searched this exact symbol
       setSearchRow(json?.searched_symbol === s ? ((json?.results && json.results[0]) || null) : null)
+      setSuggestions(json?.searched_symbol === s && Array.isArray(json?.suggestions) ? json.suggestions : [])
     } catch (e) {
       console.error(e)
       setSearchRow(null)
+      setSuggestions([])
     }
     setSearching(false)
   }, [])
 
-  const clearSearch = () => { setSearched(null); setSearchRow(null); setQuery('') }
+  const clearSearch = () => { setSearched(null); setSearchRow(null); setSuggestions([]); setQuery('') }
 
   const fetchData = useCallback(async (p: string) => {
     setLoading(true)
@@ -269,12 +273,21 @@ export default function OIBuildupPeriod() {
           onSubmit={e => { e.preventDefault(); runSearch(query, period) }}
           className="flex items-center gap-2 mb-5 flex-wrap"
         >
+          {/* Same type-ahead as the stock page: type a few letters, pick a name from the list, the result appears at once */}
           <input
+            list="gn-buildup-symbols"
             value={query}
-            onChange={e => setQuery(e.target.value.toUpperCase())}
-            placeholder="Search any stock (e.g. APOLLOHOSP)"
+            onChange={e => {
+              const v = e.target.value.toUpperCase()
+              setQuery(v)
+              const ne = (e.nativeEvent as any)?.inputType
+              if (ne === 'insertReplacementText' || (!ne && ALL_SYMBOLS.includes(v))) runSearch(v, period)
+            }}
+            placeholder="Type a stock, e.g. APOLLO…"
+            autoComplete="off"
             className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 w-64 focus:outline-none focus:border-gray-500"
           />
+          <datalist id="gn-buildup-symbols">{ALL_SYMBOLS.map(x => <option key={x} value={x} />)}</datalist>
           <button type="submit" disabled={!query.trim() || searching}
             className="px-4 py-2 rounded-lg text-sm font-semibold border bg-white text-gray-900 border-white disabled:opacity-40">
             {searching ? 'Searching…' : 'Search'}
@@ -302,6 +315,17 @@ export default function OIBuildupPeriod() {
             ) : (
               <p className="text-sm text-gray-500 border border-gray-800/60 rounded-xl px-4 py-3 md:w-2/3">
                 No {period} data for {searched}. Check the spelling (use the NSE symbol), or the stock may be newly added to F&amp;O. New stocks are left out until they have enough history.
+                {suggestions.length > 0 && (
+                  <span className="block mt-2 text-gray-400">
+                    Did you mean:{' '}
+                    {suggestions.map(x => (
+                      <button key={x} type="button" onClick={() => { setQuery(x); runSearch(x, period) }}
+                        className="mr-2 mt-1 px-2 py-0.5 rounded-md border border-gray-700 text-xs font-semibold text-white hover:border-gray-400">
+                        {x}
+                      </button>
+                    ))}
+                  </span>
+                )}
               </p>
             )}
           </div>

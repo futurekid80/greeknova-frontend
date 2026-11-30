@@ -156,6 +156,7 @@ export default function OIBuildupPeriod() {
   const [searchRow, setSearchRow] = useState<BuildupRow | null>(null)
   const [searching, setSearching] = useState(false)
   const [suggestions, setSuggestions] = useState<string[]>([])
+  const [corpAction, setCorpAction] = useState(false)
 
   const runSearch = useCallback(async (sym: string, p: string) => {
     const s = sym.trim().toUpperCase()
@@ -168,6 +169,7 @@ export default function OIBuildupPeriod() {
       // only trust the answer if the server confirms it searched this exact symbol
       setSearchRow(json?.searched_symbol === s ? ((json?.results && json.results[0]) || null) : null)
       setSuggestions(json?.searched_symbol === s && Array.isArray(json?.suggestions) ? json.suggestions : [])
+      setCorpAction(json?.searched_symbol === s && !!json?.corp_action_skipped)
     } catch (e) {
       console.error(e)
       setSearchRow(null)
@@ -176,7 +178,7 @@ export default function OIBuildupPeriod() {
     setSearching(false)
   }, [])
 
-  const clearSearch = () => { setSearched(null); setSearchRow(null); setSuggestions([]); setQuery('') }
+  const clearSearch = () => { setSearched(null); setSearchRow(null); setSuggestions([]); setCorpAction(false); setQuery('') }
 
   const fetchData = useCallback(async (p: string) => {
     setLoading(true)
@@ -314,8 +316,10 @@ export default function OIBuildupPeriod() {
               </div>
             ) : (
               <p className="text-sm text-gray-500 border border-gray-800/60 rounded-xl px-4 py-3 md:w-2/3">
-                No {period} data for {searched}. Check the spelling (use the NSE symbol), or the stock may be newly added to F&amp;O. New stocks are left out until they have enough history.
-                {suggestions.length > 0 && (
+                {corpAction
+                  ? `${searched} had a corporate action (split, bonus or similar) in this period, so its price and OI changes are not comparable across it and it is left out here.`
+                  : <>No {period} data for {searched}. Check the spelling (use the NSE symbol), or the stock may be newly added to F&amp;O. New stocks are left out until they have enough history.</>}
+                {!corpAction && suggestions.length > 0 && (
                   <span className="block mt-2 text-gray-400">
                     Did you mean:{' '}
                     {suggestions.map(x => (

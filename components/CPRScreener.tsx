@@ -149,7 +149,7 @@ export default function CPRScreener() {
   const pill = (on: boolean) =>
     `px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${on ? 'bg-white text-gray-900 border-white' : 'bg-gray-900/40 text-gray-400 border-gray-800 hover:text-white'}`
 
-  const Cell = ({ t }: { t?: TFRow }) => {
+  const Cell = ({ t, cmp, k }: { t?: TFRow; cmp: number; k: TF }) => {
     if (!t) return <span className="text-xs text-gray-700">—</span>
     const arrow = t.cpr_position === 'ABOVE_CPR' ? '↑' : t.cpr_position === 'BELOW_CPR' ? '↓' : '⟷'
     const arrowCls = t.cpr_position === 'ABOVE_CPR' ? 'text-emerald-400' : t.cpr_position === 'BELOW_CPR' ? 'text-red-400' : 'text-amber-400'
@@ -161,6 +161,21 @@ export default function CPRScreener() {
         <p className="text-[10px] mt-1 text-gray-500">
           <span className={arrowCls}>{arrow}</span> {t.width_label}
         </p>
+        {(() => {
+          // Strip: CPR band in the middle, dot = where price is now. Fixed window per timeframe
+          // (Daily ±2%, Weekly ±4%, Monthly ±8% of price) so strips are comparable across rows.
+          const half = (k === 'D' ? 0.02 : k === 'W' ? 0.04 : 0.08) * (cmp || 1)
+          const mid = (t.tc + t.bc) / 2
+          const dot = Math.max(3, Math.min(97, 50 + ((cmp - mid) / half) * 50))
+          const bandW = Math.max(1.5, ((t.tc - t.bc) / (2 * half)) * 100)
+          const dotCls = t.cpr_position === 'ABOVE_CPR' ? 'bg-emerald-400' : t.cpr_position === 'BELOW_CPR' ? 'bg-red-400' : 'bg-amber-400'
+          return (
+            <div className="relative h-1.5 w-24 mt-1.5 rounded-full bg-gray-800" title={`Price vs ${TF_NAME[k].toLowerCase()} CPR (window ±${k === 'D' ? 2 : k === 'W' ? 4 : 8}% of price)`}>
+              <div className="absolute top-0 h-full bg-gray-400/70 rounded-sm" style={{ left: `${50 - bandW / 2}%`, width: `${bandW}%` }} />
+              <div className={`absolute -top-[2px] w-2 h-2.5 rounded-full ${dotCls}`} style={{ left: `calc(${dot}% - 4px)` }} />
+            </div>
+          )
+        })()}
       </div>
     )
   }
@@ -272,6 +287,9 @@ export default function CPRScreener() {
             const key = narrowTFs(r).join('')
             if (key) (groups[key] ||= []).push(r)
           }
+          // strongest first inside each lane: extremely narrow, then narrowest
+          const strength = (r: Row) => (narrowTFs(r).some(k => r.tf[k]!.width_priority === 1) ? 0 : 1) * 1000 + minNarrowWidth(r)
+          for (const k of Object.keys(groups)) groups[k].sort((a, b) => strength(a) - strength(b))
           const chip = (r: Row) => {
             const n = narrowTFs(r)
             const ref = r.tf[n[n.length - 1]]!
@@ -283,8 +301,13 @@ export default function CPRScreener() {
             return (
               <button key={r.symbol} onClick={() => router.push(`/stock/${r.symbol}`)}
                 title={`${r.symbol} · ${readNote(r)}`}
-                className={`border rounded-full px-3 py-1 text-xs font-bold hover:brightness-125 ${tone} ${extreme ? 'ring-2 ring-red-500/60' : ''}`}>
+                className={`border rounded-full pl-3 pr-2.5 py-1 text-xs font-bold hover:brightness-125 inline-flex items-center gap-1.5 ${tone} ${extreme ? 'shadow-[0_0_12px_rgba(239,68,68,0.55)] border-red-500' : ''}`}>
                 {r.symbol} <span className="opacity-80">{arrow}</span>
+                <span className="inline-flex gap-[3px] ml-0.5" title="Narrow on: Daily, Weekly, Monthly">
+                  {(['D', 'W', 'M'] as TF[]).map(k => (
+                    <span key={k} className={`w-1.5 h-1.5 rounded-full ${isNarrow(r.tf[k]) ? 'bg-current' : 'border border-current opacity-40'}`} />
+                  ))}
+                </span>
               </button>
             )
           }
@@ -299,7 +322,7 @@ export default function CPRScreener() {
               ))}
               {!any && <p className="text-xs text-gray-600">No narrow CPR among the symbols shown.</p>}
               <p className="text-[11px] text-gray-600">
-                Chip colour = where price sits versus the longest narrow CPR: <span className="text-emerald-400">green ↑ above</span> · <span className="text-red-400">red ↓ below</span> · <span className="text-amber-400">amber ⟷ inside</span>. Red ring = extremely narrow. Tap a chip to open the stock.
+                Chip colour = where price sits versus the longest narrow CPR: <span className="text-emerald-400">green ↑ above</span> · <span className="text-red-400">red ↓ below</span> · <span className="text-amber-400">amber ⟷ inside</span>. Red glow = extremely narrow (listed first). Dots D·W·M = which timeframes are narrow. Tap a chip to open the stock.
               </p>
             </div>
           )
@@ -340,9 +363,9 @@ export default function CPRScreener() {
                         </div>
                         <p className="text-xs text-amber-400 font-bold mt-0.5">₹{r.cmp?.toLocaleString()}</p>
                       </td>
-                      <td className="px-3 py-3"><Cell t={r.tf.D} /></td>
-                      <td className="px-3 py-3"><Cell t={r.tf.W} /></td>
-                      <td className="px-3 py-3"><Cell t={r.tf.M} /></td>
+                      <td className="px-3 py-3"><Cell t={r.tf.D} cmp={r.cmp} k="D" /></td>
+                      <td className="px-3 py-3"><Cell t={r.tf.W} cmp={r.cmp} k="W" /></td>
+                      <td className="px-3 py-3"><Cell t={r.tf.M} cmp={r.cmp} k="M" /></td>
                       <td className="px-3 py-3 text-[11px] text-gray-400 max-w-[220px]">{readNote(r) || <span className="text-gray-700">—</span>}</td>
                       <td className="px-3 py-3">
                         {r.best_signal ? (

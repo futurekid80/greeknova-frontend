@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { RefreshCw, ExternalLink } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import React from 'react'
+import CPRScreener from '@/components/CPRScreener'
 
 const API = 'https://api.greeknova.com'
 
@@ -63,7 +64,7 @@ const STATUS_STYLES: Record<string, string> = {
   AMBER:   'text-amber-400',
 }
 
-export default function CPRScanner() {
+function CPRClassic() {
   const [data, setData]       = useState<CPRData | null>(null)
   const [loading, setLoading] = useState(true)
   const [posFilter, setPosFilter]         = useState<'all'|'ABOVE_CPR'|'BELOW_CPR'|'INSIDE_CPR'>('all')
@@ -582,4 +583,15 @@ const fetchData = useCallback(async () => {
       </div>
     </div>
   )
+}
+
+// ?v=new previews the new side-by-side layout; everyone else keeps the classic page.
+export default function CPRScanner() {
+  const [mode, setMode] = useState<'classic' | 'new' | null>(null)
+  useEffect(() => {
+    try { setMode(new URLSearchParams(window.location.search).get('v') === 'new' ? 'new' : 'classic') }
+    catch { setMode('classic') }
+  }, [])
+  if (mode === null) return null
+  return mode === 'new' ? <CPRScreener /> : <CPRClassic />
 }

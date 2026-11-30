@@ -3,7 +3,7 @@ import Navbar from '@/components/Navbar'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { RefreshCw, Zap, Search, Download } from 'lucide-react'
 import StrikeZoneFilter from '@/components/StrikeZoneFilter'
-import StealthDashboard from '@/components/StealthDashboard'
+import StealthDashboard, { liveGreeksKey } from '@/components/StealthDashboard'
 import { labelUnclear, neighbourUnclearKeys, hitKey } from '@/lib/stealthLabel'
 import { buyerShortlist } from '@/lib/stealthShortlist'
 import { useAdxDirections, adxFire, fireTitle } from '@/lib/adxFire'
@@ -125,12 +125,28 @@ function downloadHitsCSV(hits: StealthHit[], window: string, zone: string, view:
     'premium_pct', 'old_premium', 'new_premium', 'cmp',
     'freshness', 'first_seen', 'last_seen', 'times_seen', 'peak_oi_pct',
   ]
-  const header = ['Symbol', 'Strike', 'Type', 'Expiry', 'StrikesAway', 'ATMStrike', 'Tier', 'Activity', 'Confluence', 'OI%', 'OldOI', 'NewOI', 'Premium%', 'OldPremium', 'NewPremium', 'CMP', 'Freshness', 'FirstSeen', 'LastSeen', 'TimesSeen', 'PeakOI%']
+  const header = ['Symbol', 'Strike', 'Type', 'Expiry', 'StrikesAway', 'ATMStrike', 'Tier', 'Activity', 'Confluence', 'OI%', 'OldOI', 'NewOI', 'Premium%', 'OldPremium', 'NewPremium', 'CMP', 'Freshness', 'FirstSeen', 'LastSeen', 'TimesSeen', 'PeakOI%', 'ChainShare%', 'MoneyAddedRs', 'DayLow', 'DayHigh', 'ActualPremium%', 'LastHourNote', 'BuiltNote']
   const escapeCsv = (v: unknown) => {
     const s = v === null || v === undefined ? '' : String(v)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  const rows = hits.map(h => cols.map(c => escapeCsv(h[c])).join(','))
+  // Nov 30 2026 (member ask): the same notes shown under each row on screen now come with the download, added at the END
+  // so existing column positions in members' own sheets do not move.
+  const tm = (x?: string) => x ? new Date(x).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }) : ''
+  const extra = (h: any): unknown[] => {
+    const lastHour = h.activity_conflict && h.hr_activity
+      ? `Last hour: ${h.hr_activity_label ?? h.hr_activity}${h.hr_share_pct != null ? ` (${h.hr_share_pct}% of build)` : ''}`
+      : ''
+    let built = ''
+    if (h.bw_spread) built = 'Built through the day'
+    else if (h.bw_start && h.bw_end) {
+      const word = (h.bw_prem_pct ?? 0) >= 1 ? 'premium rising' : (h.bw_prem_pct ?? 0) <= -1 ? 'premium falling' : 'premium flat'
+      built = `Built ${tm(h.bw_start)}-${tm(h.bw_end)}: ${word}${h.bw_activity_label ? ` -> ${h.bw_activity_label}` : ''}`
+    }
+    const money = h.money_added ?? Math.max((h.new_oi ?? 0) - (h.old_oi ?? 0), 0) * (h.new_premium ?? 0)
+    return [h.chain_share_added, money != null ? Math.round(money) : '', h.prem_low, h.prem_high, h.premium_pct_raw, lastHour, built]
+  }
+  const rows = hits.map(h => [...cols.map(c => escapeCsv(h[c])), ...extra(h).map(escapeCsv)].join(','))
   const csv = [header.join(','), ...rows].join('\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
@@ -291,13 +307,29 @@ export default function StrikeStealthBuildup() {
     return () => { live = false }
   }, [shortlist, view, timeWindow, savedDate, data])
 
+  // Nov 30 2026: the Greeks notes now also show on the 5-min / Hourly saved lists and on the Live view.
+  // Saved lists: matched by the saved event_key. Live: the hits on screen are sent to the server, which returns notes keyed by contract.
+  const liveHitsSig = view === 'live' ? ((data as any)?.hits || []).map((h: any) => liveGreeksKey(h)).join(',') : ''
   useEffect(() => {
-    if (!greeksOn || view !== 'saved' || timeWindow !== 'eod' || !savedDate) { setGk({}); return }
+    if (!greeksOn) { setGk({}); return }
     let live = true
-    fetch(`${API}/option-stealth-buildup/greeks?date=${encodeURIComponent(savedDate)}&window=eod`)
-      .then(r => r.json()).then(j => { if (live) setGk(j?.rows || {}) }).catch(() => {})
+    if (view === 'saved') {
+      if (!savedDate) { setGk({}); return }
+      fetch(`${API}/option-stealth-buildup/greeks?date=${encodeURIComponent(savedDate)}&window=${encodeURIComponent(timeWindow)}`)
+        .then(r => r.json()).then(j => { if (live) setGk(j?.rows || {}) }).catch(() => {})
+    } else {
+      const rows: any[] = ((data as any)?.hits || []).slice(0, 400).map((h: any) => ({
+        symbol: h.symbol, tradingsymbol: h.tradingsymbol, strike: h.strike, expiry: h.expiry, option_type: h.option_type,
+        cmp: h.cmp, new_premium: h.new_premium, new_oi: h.new_oi, old_oi: h.old_oi,
+      }))
+      if (!rows.length) { setGk({}); return }
+      fetch(`${API}/option-stealth-buildup/greeks-live`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hits: rows }),
+      }).then(r => r.json()).then(j => { if (live) setGk(j?.rows || {}) }).catch(() => {})
+    }
     return () => { live = false }
-  }, [greeksOn, view, timeWindow, savedDate])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [greeksOn, view, timeWindow, savedDate, liveHitsSig])
 
   // Auto-refresh every 60s while the market is open and the tab is visible.
   // Nov 14 2026: a 15-second check compares against the real clock instead of trusting one 60s timer
@@ -770,7 +802,7 @@ export default function StrikeStealthBuildup() {
                     (₹{h.old_premium} → ₹{h.new_premium}) · CMP ₹{h.cmp}
                   </p>
                   {greeksOn && (() => {
-                    const g = gk[(h as any).event_key]
+                    const g = gk[(h as any).event_key] ?? gk[liveGreeksKey(h)]
                     if (!g) return null
                     const rs = (n: number) => n >= 10000000 ? `₹${(n / 10000000).toFixed(1)} Cr` : n >= 100000 ? `₹${(n / 100000).toFixed(1)} L` : `₹${Math.round(n).toLocaleString('en-IN')}`
                     return (

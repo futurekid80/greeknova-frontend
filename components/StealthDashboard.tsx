@@ -152,6 +152,9 @@ function Slider({ label, value, steps, fmt, onIdx, active = true, icon }: {
   )
 }
 
+// Nov 30 2026 PREVIEW (?v=greeks): live hits have no saved event_key, so the Greeks notes for them are matched on the contract itself (same key the server builds).
+export const liveGreeksKey = (h: any) => `${h?.symbol}|${String(h?.expiry ?? '').slice(0, 10)}|${Number(h?.strike ?? 0).toFixed(2)}|${h?.option_type}`
+
 export default function StealthDashboard({
   hits, loading, error, emptyHint, onDownload, unclearKeys, initialSort, showSince, foldSliders, adxDirs, greeks,
 }: {
@@ -661,7 +664,7 @@ export default function StealthDashboard({
                       )}
                     </td>
                     {greeks && (() => {
-                      const g = greeks[(h as any).event_key]
+                      const g = greeks[(h as any).event_key] ?? greeks[liveGreeksKey(h)]
                       return (
                         <td className="px-2 py-2 align-top">
                           {!g ? <span className="text-[10px] text-gray-600">—</span> : (

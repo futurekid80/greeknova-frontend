@@ -36,7 +36,7 @@ type Row = {
 }
 
 type SortKey = 'symbol' | 'cmp' | 'days_to_expiry' | 'atm_iv' | 'realized_vol' | 'iv_rv_ratio' | 'iv_month' | 'term_ratio' | 'atm_vega_per_lot' | 'vega_total_cr' | 'vega_ce_cr' | 'vega_pe_cr' | 'vega_peak_strike'
-type Filter = 'ALL' | 'RICH' | 'CHEAP' | 'CRUSH'
+type Filter = 'ALL' | 'RICH' | 'CHEAP' | 'FAIR' | 'CRUSH'
 
 type VrpCandidate = {
   strike: number
@@ -512,6 +512,7 @@ export default function VegaPage() {
       if (q && !r.symbol.includes(q)) return false
       if (filter === 'RICH' && r.iv_regime !== 'RICH') return false
       if (filter === 'CHEAP' && r.iv_regime !== 'CHEAP') return false
+      if (filter === 'FAIR' && r.iv_regime !== 'FAIR') return false
       if (filter === 'CRUSH' && !r.iv_crush_watch) return false
       return true
     })
@@ -528,6 +529,8 @@ export default function VegaPage() {
 
   const rich = rows.filter((r) => r.iv_regime === 'RICH').length
   const cheap = rows.filter((r) => r.iv_regime === 'CHEAP').length
+  const fair = rows.filter((r) => r.iv_regime === 'FAIR').length
+  const noRv = rows.length - rich - cheap - fair
   const crush = rows.filter((r) => r.iv_crush_watch).length
   const totalCr = rows.reduce((s, r) => s + (r.vega_total_cr || 0), 0)
 
@@ -593,7 +596,7 @@ export default function VegaPage() {
 
       {!loading && !error && rows.length > 0 && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
             <button onClick={() => setFilter(filter === 'CRUSH' ? 'ALL' : 'CRUSH')} className={`text-left bg-orange-950/20 border rounded-xl px-4 py-3 ${filter === 'CRUSH' ? 'border-orange-400' : 'border-orange-900/40'}`}>
               <p className="text-[10px] text-orange-500 uppercase tracking-wide mb-1">IV crush watch</p>
               <p className="text-lg font-black text-orange-400">{crush}</p>
@@ -605,6 +608,11 @@ export default function VegaPage() {
             <button onClick={() => setFilter(filter === 'CHEAP' ? 'ALL' : 'CHEAP')} className={`text-left bg-emerald-950/20 border rounded-xl px-4 py-3 ${filter === 'CHEAP' ? 'border-emerald-400' : 'border-emerald-900/40'}`}>
               <p className="text-[10px] text-emerald-500 uppercase tracking-wide mb-1">IV cheap vs realized</p>
               <p className="text-lg font-black text-emerald-400">{cheap}</p>
+            </button>
+            <button onClick={() => setFilter(filter === 'FAIR' ? 'ALL' : 'FAIR')} className={`text-left bg-gray-900/40 border rounded-xl px-4 py-3 ${filter === 'FAIR' ? 'border-gray-300' : 'border-gray-800'}`}>
+              <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-1">IV fair vs realized</p>
+              <p className="text-lg font-black text-gray-200">{fair}</p>
+              {noRv > 0 && <p className="text-[10px] text-gray-600 mt-0.5">{noRv} without enough history</p>}
             </button>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
               <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Total vega (₹ cr per IV pt)</p>
@@ -623,6 +631,7 @@ export default function VegaPage() {
             <button className={chip(filter === 'CRUSH')} onClick={() => setFilter(filter === 'CRUSH' ? 'ALL' : 'CRUSH')}>IV crush watch</button>
             <button className={chip(filter === 'RICH')} onClick={() => setFilter(filter === 'RICH' ? 'ALL' : 'RICH')}>IV rich</button>
             <button className={chip(filter === 'CHEAP')} onClick={() => setFilter(filter === 'CHEAP' ? 'ALL' : 'CHEAP')}>IV cheap</button>
+            <button className={chip(filter === 'FAIR')} onClick={() => setFilter(filter === 'FAIR' ? 'ALL' : 'FAIR')}>IV fair</button>
             <span className="ml-auto text-[11px] text-gray-600">{shown.length} of {rows.length} stocks</span>
           </div>
 
@@ -687,7 +696,7 @@ export default function VegaPage() {
           </details>
 
           <div className="mt-6 text-[11px] text-gray-600 leading-relaxed space-y-1">
-            <p><b className="text-gray-500">₹/lot per IV pt</b> is how much the ATM straddle&apos;s value changes for one lot if implied volatility moves by one point. <b className="text-gray-500">IV rich / cheap</b> compares ATM IV with the stock&apos;s recent realized volatility. <b className="text-gray-500">⚠️ IV crush watch</b> marks rich IV with expiry inside 10 days, where premium can drop quickly once the event passes.</p>
+            <p><b className="text-gray-500">₹/lot per IV pt</b> is how much the ATM straddle&apos;s value changes for one lot if implied volatility moves by one point. <b className="text-gray-500">IV rich / fair / cheap</b> compares ATM IV with the stock&apos;s recent (last 10 sessions) realized volatility, so after a few big-move days many stocks can look cheap. <b className="text-gray-500">⚠️ IV crush watch</b> marks rich IV with expiry inside 10 days, where premium can drop quickly once the event passes.</p>
             <p><b className="text-gray-500">Chain vega</b> adds up vega across every open contract within 35% of spot (weighted by open interest). It shows where volatility sensitivity is concentrated, not who holds the positions.</p>
             <p>Informational and educational only. Not SEBI registered. Not investment advice.</p>
           </div>

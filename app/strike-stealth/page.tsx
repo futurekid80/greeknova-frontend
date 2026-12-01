@@ -117,7 +117,7 @@ function fmtTime(ts?: string) {
 // own EOD analysis. Pure client-side, no backend round-trip: builds a CSV
 // Blob from the hits array already in hand and triggers a normal browser
 // download via a throwaway anchor tag.
-function downloadHitsCSV(hits: StealthHit[], window: string, zone: string, view: string = 'live') {
+function downloadHitsCSV(hits: StealthHit[], window: string, zone: string, view: string = 'live', greeks?: Record<string, any> | null) {
   if (hits.length === 0) return
   const cols: (keyof StealthHit)[] = [
     'symbol', 'strike', 'option_type', 'expiry', 'strikes_away', 'atm_strike',
@@ -126,6 +126,9 @@ function downloadHitsCSV(hits: StealthHit[], window: string, zone: string, view:
     'freshness', 'first_seen', 'last_seen', 'times_seen', 'peak_oi_pct',
   ]
   const header = ['Symbol', 'Strike', 'Type', 'Expiry', 'StrikesAway', 'ATMStrike', 'Tier', 'Activity', 'Confluence', 'OI%', 'OldOI', 'NewOI', 'Premium%', 'OldPremium', 'NewPremium', 'CMP', 'Freshness', 'FirstSeen', 'LastSeen', 'TimesSeen', 'PeakOI%', 'ChainShare%', 'MoneyAddedRs', 'DayLow', 'DayHigh', 'ActualPremium%', 'LastHourNote', 'BuiltNote']
+  // Dec 1 2026 (Manish): when the Greeks view is on, its remarks come with the download too, at the very END
+  // (raw rupee amount as a plain number so it sorts in Excel, then the same words shown on screen).
+  if (greeks) header.push('GreeksSizeRs', 'GreeksSize', 'GreeksOptionPrices', 'GreeksMoveNeededPct', 'GreeksNormalMovePct', 'GreeksRemarks')
   const escapeCsv = (v: unknown) => {
     const s = v === null || v === undefined ? '' : String(v)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
@@ -144,7 +147,17 @@ function downloadHitsCSV(hits: StealthHit[], window: string, zone: string, view:
       built = `Built ${tm(h.bw_start)}-${tm(h.bw_end)}: ${word}${h.bw_activity_label ? ` -> ${h.bw_activity_label}` : ''}`
     }
     const money = h.money_added ?? Math.max((h.new_oi ?? 0) - (h.old_oi ?? 0), 0) * (h.new_premium ?? 0)
-    return [h.chain_share_added, money != null ? Math.round(money) : '', h.prem_low, h.prem_high, h.premium_pct_raw, lastHour, built]
+    const base: unknown[] = [h.chain_share_added, money != null ? Math.round(money) : '', h.prem_low, h.prem_high, h.premium_pct_raw, lastHour, built]
+    if (!greeks) return base
+    const g = greeks[h.event_key] ?? greeks[liveGreeksKey(h)]
+    if (!g) return [...base, '', '', '', '', '', '']
+    const sizeWord = g.size_tag === 'very_large' ? 'Very large for this stock' : g.size_tag === 'large' ? 'Large for this stock' : ''
+    const priceWord = g.iv_tag === 'low' ? 'Options cheap for this stock' : g.iv_tag === 'high' ? 'Options expensive for this stock' : g.iv_tag ? 'Option prices normal for this stock' : ''
+    const sizeRs = g.size_rs != null ? Math.round(g.size_rs) : ''
+    const moveTxt = g.move_needed_pct != null && g.normal_move_pct != null
+      ? `Needs ${g.move_needed_pct >= 0 ? '+' : ''}${g.move_needed_pct}% by expiry, normal range +/-${g.normal_move_pct}%` : ''
+    const remarks = [sizeRs !== '' ? `Size Rs ${sizeRs.toLocaleString('en-IN')}${sizeWord ? ' - ' + sizeWord : ''}` : '', priceWord, moveTxt].filter(Boolean).join(' | ')
+    return [...base, sizeRs, sizeWord, priceWord, g.move_needed_pct ?? '', g.normal_move_pct ?? '', remarks]
   }
   const rows = hits.map(h => [...cols.map(c => escapeCsv(h[c])), ...extra(h).map(escapeCsv)].join(','))
   const csv = [header.join(','), ...rows].join('\n')
@@ -453,7 +466,7 @@ export default function StrikeStealthBuildup() {
             <Zap size={20} className="text-amber-400" /> Option Strike Stealth Buildup
           </h1>
           <div className="flex items-center gap-2">
-            <button onClick={() => downloadHitsCSV(filteredHits, timeWindow, zone, view)}
+            <button onClick={() => downloadHitsCSV(filteredHits, timeWindow, zone, view, greeksOn ? gk : null)}
               disabled={filteredHits.length === 0}
               className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-white border border-gray-700 rounded-lg px-3 py-1.5 disabled:opacity-40 disabled:hover:text-gray-400">
               <Download size={12} /> Download CSV
@@ -663,7 +676,7 @@ export default function StrikeStealthBuildup() {
             emptyHint={shortlist ? 'Nothing meets the shortlist right now. It keeps only the clearest, largest positions that are still active, so on a quiet day or a thin session it can be empty. Turn it off to see everything.' : view === 'saved'
               ? (rawHits.length > 0 ? 'No hits match the current filters — loosen a filter or turn off “Best of the day”.' : 'Nothing saved yet — the background scan starts saving hits at the next market open (9:15 IST on a trading day). Use Live scan to see current hits.')
               : `No hits in the ${(data?.window_label ?? 'selected').toLowerCase()} window right now. The 5-min and Hourly windows only show fresh activity while the market is open — pick "EOD / vs prev close" above to see the whole day's picture.`}
-            onDownload={(rows) => downloadHitsCSV(rows as any, timeWindow, zone, view)}
+            onDownload={(rows) => downloadHitsCSV(rows as any, timeWindow, zone, view, greeksOn ? gk : null)}
           />
           </>
         )}

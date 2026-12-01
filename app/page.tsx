@@ -1185,6 +1185,7 @@ export default function MarketPulse() {
         const ts = indexJson.timestamp
         // Nov 6 2026: backend sends a true UTC timestamp, so show it in IST (was labelled UTC, i.e. 5.5h behind)
         setLastUpdate(new Date(ts).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}))
+        lastOkRef.current = Date.now()  // Dec 1 2026: last time live data really arrived (used by the wake-up catch-up below)
         const cmpMap2: Record<string,number> = {}
         const seen = new Set<string>()
         ;(indexJson.cmps || []).forEach((c:any) => { if(!seen.has(c.symbol)){cmpMap2[c.symbol]=c.cmp;seen.add(c.symbol)} })
@@ -1322,6 +1323,52 @@ export default function MarketPulse() {
     fetchData()
   }
   const { enabled: autoEnabled, toggle: toggleAuto, countdownStr } = useAutoRefresh(autoTick, 3 * 60 * 1000, true)
+
+  // Dec 1 2026: a tab left in the background (or a laptop that slept) came back showing old numbers until the
+  // member pressed Refresh. The 3-minute timer does try on wake-up, but that first request often goes out before
+  // the network or the login session is back, fails quietly, and then nothing tries again for 3 minutes. Now,
+  // whenever the tab is shown again and the last SUCCESSFUL load is older than 2.5 minutes (10 minutes after the
+  // close), it refreshes after a short pause and keeps re-trying (10s, 25s, 60s) until a load actually succeeds.
+  const lastOkRef = useRef(0)
+  const fetchRef = useRef<() => void>(() => {})
+  fetchRef.current = fetchData
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = []
+    const clearAll = () => { timers.forEach(clearTimeout); timers = [] }
+    const maxAgeMs = (): number | null => {
+      try {
+        const ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
+        const d = ist.getDay(), m = ist.getHours() * 60 + ist.getMinutes()
+        if (d === 0 || d === 6 || m < 540 || m > 22 * 60 + 30) return null
+        return m > 945 ? 10 * 60 * 1000 : 2.5 * 60 * 1000
+      } catch { return 2.5 * 60 * 1000 }
+    }
+    const catchUp = (attempt: number) => {
+      if (document.visibilityState !== 'visible') return
+      const maxAge = maxAgeMs()
+      if (maxAge === null) return
+      if (lastOkRef.current && Date.now() - lastOkRef.current <= maxAge) return
+      if (Date.now() - lastFetchRef.current >= 5000) { try { fetchRef.current() } catch {} }  // the 3-min timer may just have fired
+      const delays = [10000, 25000, 60000]
+      if (attempt < delays.length) timers.push(setTimeout(() => catchUp(attempt + 1), delays[attempt]))
+    }
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return
+      clearAll()
+      timers.push(setTimeout(() => catchUp(0), 1200))
+    }
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('focus', wake)
+    window.addEventListener('pageshow', wake)
+    window.addEventListener('online', wake)
+    return () => {
+      clearAll()
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('focus', wake)
+      window.removeEventListener('pageshow', wake)
+      window.removeEventListener('online', wake)
+    }
+  }, [])
   useEffect(() => {
     fetchData()
     // BUG FIX (Oct 18 2026): removed the old unconditional "blind retry"

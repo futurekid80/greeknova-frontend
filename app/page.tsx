@@ -661,6 +661,9 @@ function MarketPulseFeed({ stocks, cprData }: { stocks: PulseStock[]; cprData: C
         {tab === 'week52'    && 'Trading within 2% of their 52-week high, closest first — 🔥 marks stocks at/within 0.5% of it'}
         {tab === 'all'       && `All ${all.length} F&O symbols ranked by War Zone status then OI activity`}
       </p>
+      <p className="text-[10px] text-gray-600 -mt-2 mb-3">
+        Price % is against the official NSE previous close (including the closing auction). Sites that use the pre-auction price can show a different %.
+      </p>
       <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 px-3 py-2 text-xs text-gray-600 font-medium border-b border-gray-800/50 mb-1">
         <div className="col-span-2">Symbol</div>
         <div className="col-span-2 text-right">CMP</div>

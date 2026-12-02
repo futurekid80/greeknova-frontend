@@ -72,7 +72,7 @@ function buildStory(summary, cash) {
     lines.push(`• DII: net ${cashT.dii_net >= 0 ? "bought" : "sold"} ${cr(cashT.dii_net)}`);
     lines.push(`• Last 5 days: FII ${sgn(cash.fii_net_5d)}${cr(cash.fii_net_5d)} | DII ${sgn(cash.dii_net_5d)}${cr(cash.dii_net_5d)}`);
   }
-  lines.push("", "🔗 More at https://get.greeknova.com", "_Educational only. Not SEBI registered. Not investment advice._");
+  lines.push("", "🔗 More at https://get.greeknova.com", "Educational only. Not SEBI registered. Not investment advice.");
   return { t, y, futStance, futMove, pctNow, pctPrev, clientStance, sameSide, cashT, headline, caption: lines.join("\n") };
 }
 
@@ -360,7 +360,6 @@ export default function DailySnapshot() {
 
           {story && (
             <div style={{ marginTop: 18, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "14px 18px" }}>
-              <div style={{ fontSize: 12, color: C.muted, marginBottom: 6 }}>Caption (same facts, plain text)</div>
               <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.5, fontFamily: "inherit" }}>{story.caption}</pre>
             </div>
           )}

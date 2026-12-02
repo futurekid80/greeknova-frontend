@@ -70,17 +70,28 @@ function buildStory(summary, cash) {
 
 function Block({ title, color, children }) {
   return (
-    <div style={{ flex: 1, background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-      <div style={{ color, fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase" }}>{title}</div>
+    <div style={{ flex: 1, background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "24px 26px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 14, minWidth: 0 }}>
+      <div style={{ color, fontSize: 15, fontWeight: 700, letterSpacing: 1.6, textTransform: "uppercase", marginBottom: 4 }}>{title}</div>
       {children}
     </div>
   );
 }
+const LSBar = ({ longPct }) => (
+  <div>
+    <div style={{ display: "flex", height: 22, borderRadius: 11, overflow: "hidden", background: C.down }}>
+      <div style={{ width: `${longPct}%`, background: C.up }} />
+    </div>
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, color: C.muted, marginTop: 6 }}>
+      <span style={{ color: C.up }}>Long {longPct}%</span>
+      <span style={{ color: C.down }}>Short {(100 - longPct).toFixed(1)}%</span>
+    </div>
+  </div>
+);
 const Big = ({ children, color }) => (
-  <div style={{ fontSize: 40, fontWeight: 800, color: color || C.text, lineHeight: 1.1 }}>{children}</div>
+  <div style={{ fontSize: 54, fontWeight: 800, color: color || C.text, lineHeight: 1.1 }}>{children}</div>
 );
 const Sub = ({ children }) => (
-  <div style={{ fontSize: 17, color: C.muted, lineHeight: 1.4 }}>{children}</div>
+  <div style={{ fontSize: 21, color: C.muted, lineHeight: 1.4 }}>{children}</div>
 );
 
 export default function DailySnapshot() {
@@ -174,7 +185,7 @@ export default function DailySnapshot() {
             <div style={{ width: CARD_W * scale, height: CARD_H * scale }}>
               <div style={{ width: CARD_W, height: CARD_H, transform: `scale(${scale})`, transformOrigin: "top left" }}>
                 <div id="gn-snapshot-print" ref={cardRef} style={{
-                  width: CARD_W, height: CARD_H, background: C.bg, boxSizing: "border-box", padding: "30px 40px",
+                  width: CARD_W, height: CARD_H, background: "#0b0d13", border: `2px solid ${C.fii}`, borderRadius: 18, boxSizing: "border-box", padding: "30px 40px",
                   display: "flex", flexDirection: "column", gap: 18, fontFamily: "'Inter', sans-serif", color: C.text,
                 }}>
                   {/* Header */}
@@ -188,7 +199,9 @@ export default function DailySnapshot() {
                   <div style={{ display: "flex", gap: 16, flex: 1 }}>
                     <Block title="FII · Index futures" color={C.fii}>
                       <Big color={story.t.fii_fut_idx_net < 0 ? C.down : C.up}>{story.futStance}</Big>
-                      <Sub>{lakh(story.t.fii_fut_idx_net)} contracts · {story.pctNow}% of positions long{story.pctPrev !== null ? ` (yesterday ${story.pctPrev}%)` : ""}</Sub>
+                      <Sub>{lakh(story.t.fii_fut_idx_net)} contracts</Sub>
+                      <LSBar longPct={story.pctNow} />
+                      {story.pctPrev !== null && <Sub>Yesterday: {story.pctPrev}% long</Sub>}
                       {story.futMove && <Sub>vs yesterday: {story.futMove}</Sub>}
                     </Block>
                     <Block title="Clients · Index futures" color={C.client}>
@@ -205,7 +218,11 @@ export default function DailySnapshot() {
                           <div style={{ fontSize: 26, fontWeight: 800, color: story.cashT.dii_net >= 0 ? C.up : C.down }}>
                             DII {buySell(story.cashT.dii_net)} {cr(story.cashT.dii_net)}
                           </div>
-                          <Sub>Last 5 sessions: FII {buySell(cash.fii_net_5d)} {cr(cash.fii_net_5d)} · DII {buySell(cash.dii_net_5d)} {cr(cash.dii_net_5d)}</Sub>
+                          <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+                            <Sub>Last 5 sessions</Sub>
+                            <div style={{ fontSize: 21, color: cash.fii_net_5d >= 0 ? C.up : C.down }}>FII {buySell(cash.fii_net_5d)} {cr(cash.fii_net_5d)}</div>
+                            <div style={{ fontSize: 21, color: cash.dii_net_5d >= 0 ? C.up : C.down }}>DII {buySell(cash.dii_net_5d)} {cr(cash.dii_net_5d)}</div>
+                          </div>
                           {story.cashT.date !== story.t.date && <Sub>Cash figures as of {fmtDateLong(story.cashT.date)}</Sub>}
                         </>
                       ) : (

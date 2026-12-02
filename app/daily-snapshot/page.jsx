@@ -65,47 +65,45 @@ function buildStory(summary, cash) {
     lines.push(`Cash market (${fmtDateLong(cashT.date)}): FII ${buySell(cashT.fii_net)} ${cr(cashT.fii_net)}, DII ${buySell(cashT.dii_net)} ${cr(cashT.dii_net)}.`);
     lines.push(`Last 5 sessions: FII ${buySell(cash.fii_net_5d)} ${cr(cash.fii_net_5d)}, DII ${buySell(cash.dii_net_5d)} ${cr(cash.dii_net_5d)}.`);
   }
-  lines.push("More at https://greeknova.com\nEducational only. Not SEBI registered. Not investment advice.");
+  lines.push("More at https://get.greeknova.com\nEducational only. Not SEBI registered. Not investment advice.");
   return { t, y, futStance, futMove, pctNow, pctPrev, clientStance, sameSide, cashT, headline, caption: lines.join("\n") };
 }
 
-const Panel = ({ title, color, children, style }) => (
-  <div style={{ background: "linear-gradient(180deg,#181b26,#11131a)", border: `1px solid ${C.border}`, borderRadius: 28, padding: "26px 34px", display: "flex", flexDirection: "column", ...style }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
-      <span style={{ width: 12, height: 12, borderRadius: 6, background: color }} />
-      <span style={{ color, fontSize: 24, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{title}</span>
+const Panel = ({ title, color, children, style, icon }) => (
+  <div style={{ background: "linear-gradient(180deg,#181b26,#11131a)", border: `1px solid ${C.border}`, borderRadius: 26, padding: "20px 28px", display: "flex", flexDirection: "column", ...style }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+      <span style={{ fontSize: 24 }}>{icon}</span>
+      <span style={{ color, fontSize: 22, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{title}</span>
     </div>
     {children}
   </div>
 );
 
-// Semicircle gauge: needle points from SHORT (left) to LONG (right)
-const Gauge = ({ longPct }) => {
-  const th = (180 - Math.max(0, Math.min(100, longPct)) * 1.8) * Math.PI / 180;
-  const nx = 150 + 100 * Math.cos(th), ny = 150 - 100 * Math.sin(th);
-  return (
-    <div style={{ width: 420, flexShrink: 0, textAlign: "center" }}>
-      <svg viewBox="0 0 300 172" style={{ width: 420, height: 241, display: "block" }}>
-        <defs>
-          <linearGradient id="gnGauge" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" stopColor="#ef4444" /><stop offset="0.5" stopColor="#f59e0b" /><stop offset="1" stopColor="#22c55e" />
-          </linearGradient>
-        </defs>
-        <path d="M 30 150 A 120 120 0 0 1 270 150" fill="none" stroke="#1f2330" strokeWidth="30" strokeLinecap="round" />
-        <path d="M 30 150 A 120 120 0 0 1 270 150" fill="none" stroke="url(#gnGauge)" strokeWidth="26" strokeLinecap="round" />
-        <line x1="150" y1="150" x2={nx} y2={ny} stroke="#fff" strokeWidth="7" strokeLinecap="round" />
-        <circle cx="150" cy="150" r="14" fill="#fff" /><circle cx="150" cy="150" r="6" fill="#0b0d13" />
-        <text x="30" y="170" textAnchor="middle" fill="#ef4444" fontSize="15" fontWeight="800">SHORT</text>
-        <text x="270" y="170" textAnchor="middle" fill="#22c55e" fontSize="15" fontWeight="800">LONG</text>
-      </svg>
-    </div>
-  );
-};
-
-const Chip = ({ up, children, size = 24 }) => (
-  <span style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: "8px 20px", borderRadius: 999, fontSize: size, fontWeight: 800, color: up ? C.up : C.down, background: up ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)", border: `2px solid ${up ? "rgba(34,197,94,0.5)" : "rgba(239,68,68,0.5)"}` }}>
+const Chip = ({ up, children, size = 22 }) => (
+  <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 16px", borderRadius: 999, fontSize: size, fontWeight: 800, color: up ? C.up : C.down, background: up ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)", border: `2px solid ${up ? "rgba(34,197,94,0.5)" : "rgba(239,68,68,0.5)"}` }}>
     <span style={{ fontSize: size * 0.8 }}>{up ? "▲" : "▼"}</span>{children}
   </span>
+);
+
+// KPI tile: icon + label + big value + sub line
+const Kpi = ({ icon, label, value, sub, color, accent }) => (
+  <div style={{ flex: 1, minWidth: 0, position: "relative", overflow: "hidden", background: "linear-gradient(180deg,#181b26,#11131a)", border: `1px solid ${C.border}`, borderRadius: 26, padding: "20px 22px 18px" }}>
+    <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 6, background: accent }} />
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
+      <span style={{ width: 40, height: 40, borderRadius: 12, background: "rgba(255,255,255,0.07)", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>{icon}</span>
+      <span style={{ fontSize: 19, color: C.muted, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>{label}</span>
+    </div>
+    <div style={{ fontSize: 50, fontWeight: 900, color, lineHeight: 1.1, marginTop: 14 }}>{value}</div>
+    <div style={{ fontSize: 22, color: C.muted, fontWeight: 600, marginTop: 6 }}>{sub}</div>
+  </div>
+);
+
+// Key-takeaway bullet with coloured icon bubble
+const Bullet = ({ color, icon, children }) => (
+  <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+    <span style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 22, background: `${color}26`, border: `2px solid ${color}`, color, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 900 }}>{icon}</span>
+    <div style={{ fontSize: 27, lineHeight: 1.3, color: "#cbd2e1", paddingTop: 2 }}>{children}</div>
+  </div>
 );
 
 // Tug-of-war: FII vs Clients, scaled to the larger side
@@ -113,17 +111,17 @@ const Tug = ({ fii, client }) => {
   const m = Math.max(Math.abs(fii), Math.abs(client)) || 1;
   const fw = (Math.abs(fii) / m) * 100, cw = (Math.abs(client) / m) * 100;
   const fc = fii < 0 ? C.down : C.up, cc = client < 0 ? C.down : C.up;
-  const bar = { height: 68, display: "flex", alignItems: "center", color: "#fff", fontWeight: 900, fontSize: 30, whiteSpace: "nowrap" };
+  const bar = { height: 60, display: "flex", alignItems: "center", color: "#fff", fontWeight: 900, fontSize: 28, whiteSpace: "nowrap" };
   return (
-    <div style={{ display: "flex", alignItems: "center", height: 80 }}>
+    <div style={{ display: "flex", alignItems: "center", height: 70 }}>
       <div style={{ flex: 1, display: "flex", justifyContent: "flex-end" }}>
-        <div style={{ ...bar, width: `${Math.max(fw, 40)}%`, background: `linear-gradient(270deg,${fc},${fc}66)`, borderRadius: "34px 0 0 34px", paddingLeft: 22 }}>
+        <div style={{ ...bar, width: `${Math.max(fw, 45)}%`, background: `linear-gradient(270deg,${fc},${fc}66)`, borderRadius: "30px 0 0 30px", paddingLeft: 20 }}>
           {fii < 0 ? "▼" : "▲"}&nbsp;FII {lakh(fii)}
         </div>
       </div>
-      <div style={{ width: 6, height: 80, background: "#fff", borderRadius: 3, margin: "0 6px" }} />
+      <div style={{ width: 6, height: 70, background: "#fff", borderRadius: 3, margin: "0 6px" }} />
       <div style={{ flex: 1 }}>
-        <div style={{ ...bar, width: `${Math.max(cw, 40)}%`, background: `linear-gradient(90deg,${cc},${cc}66)`, borderRadius: "0 34px 34px 0", justifyContent: "flex-end", paddingRight: 22 }}>
+        <div style={{ ...bar, width: `${Math.max(cw, 45)}%`, background: `linear-gradient(90deg,${cc},${cc}66)`, borderRadius: "0 30px 30px 0", justifyContent: "flex-end", paddingRight: 20 }}>
           Clients {lakh(client)}&nbsp;{client < 0 ? "▼" : "▲"}
         </div>
       </div>
@@ -137,15 +135,15 @@ const MiniBars = ({ rows, field }) => {
   const m = Math.max(...days.map(d => Math.abs(d[field])), 1);
   const bw = 48, gap = 20, W = days.length * bw + (days.length - 1) * gap;
   return (
-    <svg viewBox={`0 0 ${W} 110`} style={{ width: "100%", height: "auto", display: "block" }}>
-      <line x1="0" x2={W} y1="45" y2="45" stroke="#3a3e50" strokeWidth="1.5" />
+    <svg viewBox={`0 0 ${W} 100`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <line x1="0" x2={W} y1="40" y2="40" stroke="#3a3e50" strokeWidth="1.5" />
       {days.map((d, i) => {
-        const v = d[field], h = Math.max(4, (Math.abs(v) / m) * 42), x = i * (bw + gap);
+        const v = d[field], h = Math.max(4, (Math.abs(v) / m) * 38), x = i * (bw + gap);
         const dt = new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
         return (
           <g key={i}>
-            <rect x={x} y={v >= 0 ? 45 - h : 45} width={bw} height={h} rx="6" fill={v >= 0 ? C.up : C.down} opacity={i === days.length - 1 ? 1 : 0.55} />
-            <text x={x + bw / 2} y="104" textAnchor="middle" fill="#9aa0b4" fontSize="14" fontWeight="700">{dt.split(" ")[0]}</text>
+            <rect x={x} y={v >= 0 ? 40 - h : 40} width={bw} height={h} rx="6" fill={v >= 0 ? C.up : C.down} opacity={i === days.length - 1 ? 1 : 0.55} />
+            <text x={x + bw / 2} y="94" textAnchor="middle" fill="#9aa0b4" fontSize="14" fontWeight="700">{dt.split(" ")[0]}</text>
           </g>
         );
       })}
@@ -156,14 +154,14 @@ const MiniBars = ({ rows, field }) => {
 const CashTile = ({ label, net, net5, rows, field }) => {
   const up = net >= 0, up5 = net5 >= 0;
   return (
-    <div style={{ flex: 1, minWidth: 0, background: "#0d0f15", border: `1px solid ${C.border}`, borderRadius: 22, padding: "20px 24px", display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ flex: 1, minWidth: 0, background: "#0d0f15", border: `1px solid ${C.border}`, borderRadius: 20, padding: "16px 22px", display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <span style={{ fontSize: 34, fontWeight: 900 }}>{label}</span>
-        <Chip up={up} size={22}>{up ? "Bought" : "Sold"}</Chip>
+        <span style={{ fontSize: 30, fontWeight: 900 }}>{label}</span>
+        <Chip up={up} size={20}>{up ? "Bought" : "Sold"}</Chip>
+        <span style={{ marginLeft: "auto", fontSize: 40, fontWeight: 900, color: up ? C.up : C.down }}>{up ? "+" : "−"}{cr(net)}</span>
       </div>
-      <div style={{ fontSize: 56, fontWeight: 900, color: up ? C.up : C.down, lineHeight: 1.05 }}>{up ? "+" : "−"}{cr(net)}</div>
       <div style={{ marginTop: "auto" }}><MiniBars rows={rows} field={field} /></div>
-      <div style={{ fontSize: 24, color: C.muted }}>5 days: <span style={{ color: up5 ? C.up : C.down, fontWeight: 800 }}>{up5 ? "+" : "−"}{cr(net5)}</span></div>
+      <div style={{ fontSize: 22, color: C.muted }}>Last 5 days: <span style={{ color: up5 ? C.up : C.down, fontWeight: 800 }}>{up5 ? "+" : "−"}{cr(net5)}</span></div>
     </div>
   );
 };
@@ -171,6 +169,15 @@ const CashTile = ({ label, net, net5, rows, field }) => {
 const Logo = ({ size = 56 }) => (
   <div style={{ width: size, height: size, borderRadius: size * 0.26, background: BRAND, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: size * 0.42, letterSpacing: -1, boxShadow: "0 6px 24px rgba(52,211,153,0.35)" }}>GN</div>
 );
+
+function moveWord(story) {
+  const { t, y } = story;
+  if (!y) return null;
+  const d = t.fii_fut_idx_net - y.fii_fut_idx_net;
+  if (d === 0) return null;
+  const short = t.fii_fut_idx_net < 0;
+  return { text: short ? (d < 0 ? "added to their shorts" : "trimmed their shorts") : (d > 0 ? "added to their longs" : "trimmed their longs"), amt: lakh(d), bad: short ? d < 0 : d < 0 };
+}
 
 export default function DailySnapshot() {
   const [flow, setFlow] = useState(null);
@@ -197,7 +204,7 @@ export default function DailySnapshot() {
   }, []);
 
   useEffect(() => {
-    function fit() { setScale(Math.min(1, (window.innerWidth - 32) / CARD_W)); }
+    function fit() { setScale(Math.min(0.7, (window.innerWidth - 32) / CARD_W)); }
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
@@ -259,79 +266,91 @@ export default function DailySnapshot() {
           {error && <div style={{ color: C.down, fontSize: 14 }}>Error: {error}</div>}
           {!story && !error && <div style={{ color: C.muted, fontSize: 14 }}>Loading…</div>}
 
-          {story && (
+          {story && (() => {
+            const t = story.t, mv = moveWord(story), ct = story.cashT;
+            const fShort = t.fii_fut_idx_net < 0, cShort = t.client_idx_net < 0;
+            const dPct = story.pctPrev !== null ? +(story.pctNow - story.pctPrev).toFixed(1) : null;
+            return (
             <div style={{ width: CARD_W * scale, height: CARD_H * scale, margin: "0 auto" }}>
               <div style={{ width: CARD_W, height: CARD_H, transform: `scale(${scale})`, transformOrigin: "top left" }}>
                 <div id="gn-snapshot-print" ref={cardRef} style={{
-                  width: CARD_W, height: CARD_H, boxSizing: "border-box", padding: "44px 48px 34px", position: "relative", overflow: "hidden",
+                  width: CARD_W, height: CARD_H, boxSizing: "border-box", padding: "40px 46px 30px", position: "relative", overflow: "hidden",
                   background: "radial-gradient(900px 500px at 90% -5%, rgba(52,211,153,0.2), transparent 60%), radial-gradient(800px 600px at -10% 105%, rgba(8,145,178,0.2), transparent 60%), #07070e",
-                  display: "flex", flexDirection: "column", gap: 22, fontFamily: "'Inter', sans-serif", color: C.text,
+                  display: "flex", flexDirection: "column", gap: 18, fontFamily: "'Inter', sans-serif", color: C.text,
                 }}>
                   {/* Brand header */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-                    <Logo size={72} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                    <Logo size={64} />
                     <div>
-                      <div style={{ fontSize: 44, fontWeight: 900, letterSpacing: -1, lineHeight: 1 }}>GreekNova</div>
-                      <div style={{ fontSize: 18, color: C.muted, marginTop: 8, letterSpacing: 2.5, textTransform: "uppercase" }}>NSE F&amp;O Analytics</div>
+                      <div style={{ fontSize: 40, fontWeight: 900, letterSpacing: -1, lineHeight: 1 }}>GreekNova</div>
+                      <div style={{ fontSize: 16, color: C.muted, marginTop: 7, letterSpacing: 2.5, textTransform: "uppercase" }}>NSE F&amp;O Analytics</div>
                     </div>
                     <div style={{ marginLeft: "auto", textAlign: "right" }}>
-                      <div style={{ fontSize: 18, color: C.dii, letterSpacing: 3, textTransform: "uppercase", fontWeight: 800 }}>Daily Snapshot</div>
-                      <div style={{ fontSize: 30, fontWeight: 800, marginTop: 6 }}>{fmtDateLong(story.t.date)}</div>
+                      <div style={{ fontSize: 17, color: C.dii, letterSpacing: 3, textTransform: "uppercase", fontWeight: 800 }}>Daily Snapshot</div>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 5 }}>{fmtDateLong(t.date)}</div>
                     </div>
                   </div>
                   <div style={{ height: 4, borderRadius: 2, background: BRAND }} />
 
-                  {/* Headline */}
-                  <div style={{ fontSize: 46, fontWeight: 900, lineHeight: 1.18, letterSpacing: -1 }}>
-                    FIIs are <span style={{ color: story.t.fii_fut_idx_net < 0 ? C.down : C.up }}>{story.t.fii_fut_idx_net < 0 ? "net SHORT" : "net LONG"}</span> in index futures
-                    {story.cashT && <> and <span style={{ color: story.cashT.fii_net >= 0 ? C.up : C.down }}>{story.cashT.fii_net >= 0 ? "net bought" : "net sold"}</span> in cash</>}
+                  {/* KPI tiles */}
+                  <div style={{ display: "flex", gap: 14 }}>
+                    <Kpi icon="🏦" label="FII futures" accent={C.fii} color={fShort ? C.down : C.up}
+                      value={`${fShort ? "▼" : "▲"} ${fShort ? "SHORT" : "LONG"}`} sub={`${lakh(t.fii_fut_idx_net)} contracts`} />
+                    <Kpi icon="👥" label="Clients" accent={C.client} color={cShort ? C.down : C.up}
+                      value={`${cShort ? "▼" : "▲"} ${cShort ? "SHORT" : "LONG"}`} sub={`${lakh(t.client_idx_net)} contracts`} />
+                    <Kpi icon="⚖️" label="FII long share" accent={C.dii} color={C.text}
+                      value={`${story.pctNow}%`} sub={dPct !== null ? `${dPct < 0 ? "▼" : "▲"} ${Math.abs(dPct)} pts vs yday` : "of positions"} />
                   </div>
 
-                  {/* FII futures hero */}
-                  <Panel title="FII · Index futures" color={C.fii}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
-                      <Gauge longPct={story.pctNow} />
-                      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-                        <div style={{ fontSize: 60, fontWeight: 900, lineHeight: 1, color: story.t.fii_fut_idx_net < 0 ? C.down : C.up }}>
-                          {story.t.fii_fut_idx_net < 0 ? "▼ SHORT" : "▲ LONG"}
-                        </div>
-                        <div style={{ fontSize: 32, fontWeight: 700 }}>{lakh(story.t.fii_fut_idx_net)} contracts</div>
-                        <div style={{ fontSize: 30, color: C.muted, fontWeight: 600 }}><b style={{ color: C.text }}>{story.pctNow}%</b> long{story.pctPrev !== null ? <> · was {story.pctPrev}%</> : null}</div>
-                        {story.futMove && <div><Chip up={story.futMove.includes("longs") ? story.futMove.startsWith("added") : story.futMove.startsWith("reduced")}>{story.futMove.includes("longs") ? (story.futMove.startsWith("added") ? "Added longs" : "Cut longs") : (story.futMove.startsWith("added") ? "Added shorts" : "Cut shorts")} {lakh(story.t.fii_fut_idx_net - story.y.fii_fut_idx_net)}</Chip></div>}
-                      </div>
-                    </div>
+                  {/* Tug of war */}
+                  <Panel icon="🪢" title={`FII vs Clients · ${story.sameSide ? "same side" : "opposite sides"}`} color={C.client}>
+                    <Tug fii={t.fii_fut_idx_net} client={t.client_idx_net} />
                   </Panel>
 
-                  {/* Tug of war */}
-                  <Panel title={`FII vs Clients · ${story.sameSide ? "same side" : "opposite sides"}`} color={C.client}>
-                    <Tug fii={story.t.fii_fut_idx_net} client={story.t.client_idx_net} />
+                  {/* Key takeaways */}
+                  <Panel icon="📌" title="Key takeaways" color={C.fii} style={{ gap: 0 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      <Bullet color={fShort ? C.down : C.up} icon={fShort ? "▼" : "▲"}>
+                        FIIs are <b style={{ color: "#fff" }}>net {fShort ? "short" : "long"} {lakh(t.fii_fut_idx_net)}</b> index futures, with <b style={{ color: "#fff" }}>{story.pctNow}%</b> of positions long{story.pctPrev !== null ? ` (${story.pctPrev}% yesterday)` : ""}.
+                      </Bullet>
+                      {mv && <Bullet color={mv.bad ? C.down : C.up} icon={mv.bad ? "▼" : "▲"}>
+                        Versus yesterday they <b style={{ color: "#fff" }}>{mv.text} by {mv.amt}</b> contracts.
+                      </Bullet>}
+                      <Bullet color={story.sameSide ? C.up : C.fii} icon={story.sameSide ? "=" : "⇄"}>
+                        Clients are <b style={{ color: "#fff" }}>net {cShort ? "short" : "long"} {lakh(t.client_idx_net)}</b>, {story.sameSide ? "on the same side as FIIs" : "the opposite side to FIIs"}.
+                      </Bullet>
+                      {ct && <Bullet color={C.dii} icon="₹">
+                        Cash: FIIs <b style={{ color: "#fff" }}>{ct.fii_net >= 0 ? "bought" : "sold"} {cr(ct.fii_net)}</b>, DIIs <b style={{ color: "#fff" }}>{ct.dii_net >= 0 ? "bought" : "sold"} {cr(ct.dii_net)}</b>.
+                      </Bullet>}
+                    </div>
                   </Panel>
 
                   {/* Cash */}
-                  <Panel title={`Cash market · ${story.cashT ? fmtDateLong(story.cashT.date).replace(/^\w+, /, "") : ""}`} color={C.dii} style={{ flex: 1 }}>
-                    {story.cashT ? (
-                      <div style={{ display: "flex", gap: 18, flex: 1 }}>
-                        <CashTile label="FII" net={story.cashT.fii_net} net5={cash.fii_net_5d} rows={cash.rows} field="fii_net" />
-                        <CashTile label="DII" net={story.cashT.dii_net} net5={cash.dii_net_5d} rows={cash.rows} field="dii_net" />
+                  <Panel icon="💰" title={`Cash market${ct ? " · " + fmtDateLong(ct.date).replace(/^\w+, /, "") : ""}`} color={C.dii} style={{ flex: 1 }}>
+                    {ct ? (
+                      <div style={{ display: "flex", gap: 16, flex: 1 }}>
+                        <CashTile label="FII" net={ct.fii_net} net5={cash.fii_net_5d} rows={cash.rows} field="fii_net" />
+                        <CashTile label="DII" net={ct.dii_net} net5={cash.dii_net_5d} rows={cash.rows} field="dii_net" />
                       </div>
-                    ) : <div style={{ fontSize: 28, color: C.muted }}>Cash figures not published yet</div>}
+                    ) : <div style={{ fontSize: 26, color: C.muted }}>Cash figures not published yet</div>}
                   </Panel>
 
-                  {/* Footer */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 20, background: "linear-gradient(90deg,rgba(52,211,153,0.16),rgba(8,145,178,0.16))", border: "2px solid rgba(52,211,153,0.45)", borderRadius: 24, padding: "16px 28px" }}>
+                  {/* CTA + disclaimer */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 18, background: "linear-gradient(90deg,rgba(52,211,153,0.16),rgba(8,145,178,0.16))", border: "2px solid rgba(52,211,153,0.45)", borderRadius: 22, padding: "14px 24px" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 22, color: C.muted, fontWeight: 600 }}>Daily FII &amp; positioning data, explained simply</div>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 4 }}>Visit us for more</div>
+                      <div style={{ fontSize: 20, color: C.muted, fontWeight: 600 }}>Daily FII &amp; positioning data, explained simply</div>
+                      <div style={{ fontSize: 26, fontWeight: 800, marginTop: 2 }}>Explore GreekNova</div>
                     </div>
-                    <div style={{ background: BRAND, borderRadius: 999, padding: "14px 34px", color: "#04120d", fontWeight: 900, fontSize: 34, letterSpacing: -0.5 }}>greeknova.com</div>
+                    <div style={{ background: BRAND, borderRadius: 999, padding: "12px 28px", color: "#04120d", fontWeight: 900, fontSize: 30, letterSpacing: -0.5 }}>get.greeknova.com</div>
                   </div>
-                  <div style={{ fontSize: 17, color: C.muted, lineHeight: 1.4, textAlign: "center" }}>
+                  <div style={{ fontSize: 15, color: C.muted, lineHeight: 1.35, textAlign: "center" }}>
                     Source: NSE data. For education only. GreekNova is not SEBI registered; this is not investment advice.
                   </div>
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {story && (
             <div style={{ marginTop: 18, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "14px 18px" }}>

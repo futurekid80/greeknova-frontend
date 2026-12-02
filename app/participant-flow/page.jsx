@@ -27,6 +27,13 @@ function fmt(n) {
   return `${sign}${abs}`;
 }
 
+// Rs crore, Indian grouping
+function fmtCr(n) {
+  if (n === null || n === undefined) return "—";
+  const sign = n < 0 ? "-" : "+";
+  return `${sign}₹${Math.abs(Math.round(n)).toLocaleString("en-IN")} Cr`;
+}
+
 function fmtDate(d) {
   const dt = new Date(d);
   return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
@@ -92,6 +99,15 @@ export default function ParticipantFlow() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
+  const [cash, setCash] = useState(null);
+
+  // FII/DII cash-market figures (NSE provisional). Separate and non-blocking: if it fails the rest of the page is unaffected.
+  useEffect(() => {
+    fetch(`${API_BASE}/participant-flow/cash?days=20`)
+      .then(r => r.json())
+      .then(d => { if (d && Array.isArray(d.rows) && d.rows.length) setCash(d); })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetch(`${API_BASE}/participant-flow`)
@@ -149,6 +165,10 @@ export default function ParticipantFlow() {
     fii_long_pct: d.fii_fut_idx_long_pct,
   }));
 
+  const cashRows = cash ? [...cash.rows].sort((a, b) => new Date(a.date) - new Date(b.date)) : [];
+  const cashChart = cashRows.map(d => ({ date: fmtDate(d.date), fii_cash: d.fii_net, dii_cash: d.dii_net }));
+  const cashLatest = cash ? cash.rows[0] : null;
+
   const divTrend = sorted.length >= 2
     ? sorted[sorted.length - 1].fii_client_divergence - sorted[sorted.length - 2].fii_client_divergence
     : 0;
@@ -176,7 +196,7 @@ export default function ParticipantFlow() {
               </span>
             </div>
             <p style={{ color: COLORS.muted, fontSize: 13, margin: 0 }}>
-              NSE F&O participant-wise open interest · FII vs Client divergence · Index futures positioning
+              NSE F&O participant-wise open interest · FII vs Client divergence · Index futures positioning · FII/DII cash market
             </p>
           </div>
 
@@ -207,6 +227,44 @@ export default function ParticipantFlow() {
               color={COLORS.fii}
             />
           </div>
+
+          {/* FII / DII cash market */}
+          {cashLatest && (
+            <div style={{ marginBottom: 24 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>FII / DII cash market</span>
+                <span style={{ color: COLORS.muted, fontSize: 11 }}>
+                  {fmtDate(cashLatest.date)} · net buy (+) or sell (−) in ₹ crore · NSE provisional figures
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <StatCard
+                  label="FII Cash Net (day)"
+                  value={fmtCr(cashLatest.fii_net)}
+                  sub={`Bought ₹${Math.round(cashLatest.fii_buy || 0).toLocaleString("en-IN")} Cr · Sold ₹${Math.round(cashLatest.fii_sell || 0).toLocaleString("en-IN")} Cr`}
+                  color={cashLatest.fii_net >= 0 ? COLORS.bullish : COLORS.bearish}
+                />
+                <StatCard
+                  label="DII Cash Net (day)"
+                  value={fmtCr(cashLatest.dii_net)}
+                  sub={`Bought ₹${Math.round(cashLatest.dii_buy || 0).toLocaleString("en-IN")} Cr · Sold ₹${Math.round(cashLatest.dii_sell || 0).toLocaleString("en-IN")} Cr`}
+                  color={cashLatest.dii_net >= 0 ? COLORS.bullish : COLORS.bearish}
+                />
+                <StatCard
+                  label="FII Cash Net (5 days)"
+                  value={fmtCr(cash.fii_net_5d)}
+                  sub={`Last ${cash.days} days: ${fmtCr(cash.fii_net_window)}`}
+                  color={cash.fii_net_5d >= 0 ? COLORS.bullish : COLORS.bearish}
+                />
+                <StatCard
+                  label="DII Cash Net (5 days)"
+                  value={fmtCr(cash.dii_net_5d)}
+                  sub={`Last ${cash.days} days: ${fmtCr(cash.dii_net_window)}`}
+                  color={cash.dii_net_5d >= 0 ? COLORS.bullish : COLORS.bearish}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Divergence Alert Banner */}
           {latest_data?.fii_client_opposite && (
@@ -242,6 +300,30 @@ export default function ParticipantFlow() {
           {/* OVERVIEW TAB */}
           {activeTab === "overview" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+
+              {/* FII vs DII cash chart */}
+              {cashChart.length > 0 && (
+                <div style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: "20px" }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>FII vs DII — Cash Market Net (₹ crore)</div>
+                  <div style={{ color: COLORS.muted, fontSize: 12, marginBottom: 16 }}>Daily net buying or selling in shares · provisional NSE figures, shown for information</div>
+                  <ResponsiveContainer width="100%" height={220}>
+                    <BarChart data={cashChart} barGap={2}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#2a2d3a" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fill: COLORS.muted, fontSize: 10 }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fill: COLORS.muted, fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={v => `${(v / 1000).toFixed(0)}K`} />
+                      <Tooltip content={({ active, payload, label }) => !active || !payload?.length ? null : (
+                        <div style={{ background: "#1e2130", border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "10px 14px", fontSize: 12 }}>
+                          <div style={{ color: COLORS.muted, marginBottom: 6, fontWeight: 600 }}>{label}</div>
+                          {payload.map((p, i) => (<div key={i} style={{ color: p.color, marginBottom: 2 }}>{p.name}: <span style={{ fontFamily: "monospace" }}>{fmtCr(p.value)}</span></div>))}
+                        </div>
+                      )} />
+                      <ReferenceLine y={0} stroke={COLORS.border} />
+                      <Bar dataKey="fii_cash" name="FII Cash Net" fill={COLORS.fii} fillOpacity={0.85} radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="dii_cash" name="DII Cash Net" fill={COLORS.dii} fillOpacity={0.6} radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
 
               {/* FII vs Client bar chart */}
               <div style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: "20px" }}>

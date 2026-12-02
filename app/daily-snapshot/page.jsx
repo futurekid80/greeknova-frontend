@@ -67,7 +67,7 @@ function buildStory(summary, cash) {
     ...pts.map((x, i) => `${nums[i]} ${x}`),
   ];
   if (cashT) {
-    lines.push("", `💰 *Cash market (${fmtDateLong(cashT.date).replace(/^\w+, /, "")})*`);
+    lines.push("", `💰 *Cash market (${fmtDateLong(cashT.date).replace(/^\w+, /, "")}) · provisional, NSE+BSE+MSEI*`);
     lines.push(`• FII: net ${cashT.fii_net >= 0 ? "bought" : "sold"} ${cr(cashT.fii_net)}`);
     lines.push(`• DII: net ${cashT.dii_net >= 0 ? "bought" : "sold"} ${cr(cashT.dii_net)}`);
     lines.push(`• Last 5 days: FII ${sgn(cash.fii_net_5d)}${cr(cash.fii_net_5d)} | DII ${sgn(cash.dii_net_5d)}${cr(cash.dii_net_5d)}`);
@@ -350,7 +350,7 @@ export default function DailySnapshot() {
                     <div style={{ background: BRAND, borderRadius: 999, padding: "12px 28px", color: "#04120d", fontWeight: 900, fontSize: 30, letterSpacing: -0.5 }}>get.greeknova.com</div>
                   </div>
                   <div style={{ fontSize: 15, color: C.muted, lineHeight: 1.35, textAlign: "center" }}>
-                    Source: NSE data. For education only. GreekNova is not SEBI registered; this is not investment advice.
+                    Source: NSE data; cash flows provisional (NSE, BSE, MSEI). For education only. Not SEBI registered; not investment advice.
                   </div>
                 </div>
               </div>

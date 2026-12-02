@@ -142,6 +142,41 @@ function forceReLoginForStaleKite() {
   })
 }
 
+// Dec 2 2026: "Your session has expired. Refresh now" kept showing up during the day and
+// Refresh never fixed it -- the logs showed the sign-in itself had been deleted on the server
+// ("Session not found" / "Refresh Token Not Found"), so reloading just failed again and
+// people had to find the login page on their own. When the API says "sign in required",
+// wait a moment (a one-off hiccup passes by itself), try one real refresh, and if there is
+// still no valid session, send the person to the login page and bring them back here after.
+let recoveringDeadSession = false
+async function recoverFromDeadSession() {
+  if (recoveringDeadSession) return
+  // Never bounce from the login / Zerodha-return pages themselves (would loop).
+  if (/^\/(login|auth|connect-kite|kite-connect|demo)/.test(window.location.pathname)) return
+  recoveringDeadSession = true
+  try {
+    await new Promise((r) => setTimeout(r, 1500))
+    let alive = false
+    try {
+      const { data } = await supabase.auth.refreshSession()
+      alive = !!data.session
+    } catch (e) {
+      alive = false
+    }
+    if (alive) {
+      clearAccessBanner()
+      return
+    }
+    const back = window.location.pathname + window.location.search
+    try { sessionStorage.setItem('gn_login_return_to', back) } catch {}
+    clearCachedMarketData()
+    try { await supabase.auth.signOut({ scope: 'local' }) } catch (e) {}
+    window.location.href = '/login?error=session_expired&returnTo=' + encodeURIComponent(back)
+  } finally {
+    recoveringDeadSession = false
+  }
+}
+
 async function watchAccess(p: Promise<Response>, gated: boolean): Promise<Response> {
   const res = await p
   if (gated && (res.status === 401 || res.status === 403)) {
@@ -153,6 +188,7 @@ async function watchAccess(p: Promise<Response>, gated: boolean): Promise<Respon
         showExpiredCard(j.code)
       } else if (j && (j.code === 'user_no_token' || j.code === 'user_bad_token' || j.code === 'user_not_member')) {
         showAccessBanner(j.code)
+        if (j.code !== 'user_not_member') recoverFromDeadSession()
       }
     } catch (e) {
       // not a gate response

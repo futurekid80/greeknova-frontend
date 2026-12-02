@@ -29,6 +29,8 @@ export default function LoginPage() {
       const err = new URLSearchParams(window.location.search).get('error')
       if (err === 'kite_session_stale') {
         setReturnNotice('Your Zerodha session has expired for today — please log in again to continue.')
+      } else if (err === 'session_expired') {
+        setReturnNotice('Your session ended, so please log in again. You will come back to the page you were on.')
       }
     } catch {}
   }, [])

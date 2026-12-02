@@ -101,7 +101,7 @@ const Kpi = ({ icon, label, value, sub, color, accent }) => (
 // Key-takeaway bullet with coloured icon bubble
 const Bullet = ({ color, icon, children }) => (
   <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
-    <span style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 22, background: `${color}26`, border: `2px solid ${color}`, color, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 900 }}>{icon}</span>
+    <span style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 22, background: `${color}26`, border: `2px solid ${color}`, color, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 24, fontWeight: 900 }}>{icon}</span>
     <div style={{ fontSize: 27, lineHeight: 1.3, color: "#cbd2e1", paddingTop: 2 }}>{children}</div>
   </div>
 );
@@ -310,13 +310,13 @@ export default function DailySnapshot() {
                   {/* Key takeaways */}
                   <Panel icon="📌" title="Key takeaways" color={C.fii} style={{ gap: 0 }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <Bullet color={fShort ? C.down : C.up} icon={fShort ? "▼" : "▲"}>
+                      <Bullet color={fShort ? C.down : C.up} icon="1">
                         FIIs net <b style={{ color: "#fff" }}>{fShort ? "short" : "long"} {lakh(t.fii_fut_idx_net)}</b> · <b style={{ color: "#fff" }}>{story.pctNow}%</b> long{story.pctPrev !== null ? ` (${story.pctPrev}% yday)` : ""}
                       </Bullet>
-                      {mv && <Bullet color={mv.bad ? C.down : C.up} icon={mv.bad ? "▼" : "▲"}>
+                      {mv && <Bullet color={mv.bad ? C.down : C.up} icon="2">
                         Vs yesterday: <b style={{ color: "#fff" }}>{mv.text} by {mv.amt}</b>.
                       </Bullet>}
-                      <Bullet color={story.sameSide ? C.up : C.fii} icon={story.sameSide ? "=" : "⇄"}>
+                      <Bullet color={story.sameSide ? C.up : C.fii} icon={mv ? "3" : "2"}>
                         Clients are <b style={{ color: "#fff" }}>net {cShort ? "short" : "long"} {lakh(t.client_idx_net)}</b>, {story.sameSide ? "on the same side as FIIs" : "the opposite side to FIIs"}.
                       </Bullet>
                       

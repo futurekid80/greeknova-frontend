@@ -54,18 +54,25 @@ function buildStory(summary, cash) {
   const cashT = cash && cash.rows && cash.rows[0] ? cash.rows[0] : null;
   const headline = `FIIs are ${futStance} in index futures` + (cashT ? ` and ${buySell(cashT.fii_net)} ${cr(cashT.fii_net)} in cash` : "");
 
+  const sgn = (n) => (n >= 0 ? "+" : "−");
+  const nums = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"];
+  const pts = [];
+  pts.push(`FIIs net *${t.fii_fut_idx_net < 0 ? "short" : "long"} ${lakh(t.fii_fut_idx_net)}* index futures · ${pctNow}% long` + (pctPrev !== null ? ` (${pctPrev}% yday)` : ""));
+  if (futMove) pts.push(`Vs yesterday: ${futMove.replace(/ \(.*\)$/, "")} by ${futMove.match(/\((.*?) contracts\)/)?.[1] || ""}`.trim());
+  pts.push(`Clients net *${t.client_idx_net < 0 ? "short" : "long"} ${lakh(t.client_idx_net)}* · ${sameSide ? "same side as FIIs" : "opposite side to FIIs"}`);
   const lines = [
-    `GreekNova daily snapshot · ${fmtDateLong(t.date)}`,
-    headline + ".",
-    `FII index futures: ${futStance} ${lakh(t.fii_fut_idx_net)} contracts, ${pctNow}% of positions long` +
-      (pctPrev !== null ? ` (yesterday ${pctPrev}%)` : "") + (futMove ? `; ${futMove} vs yesterday.` : "."),
-    `Clients: ${clientStance} ${lakh(t.client_idx_net)} contracts, ${sameSide ? "same side as FII" : "opposite side to FII"}.`,
+    `*GreekNova Daily Snapshot* · ${fmtDateLong(t.date)}`,
+    "",
+    "📌 *Key takeaways*",
+    ...pts.map((x, i) => `${nums[i]} ${x}`),
   ];
   if (cashT) {
-    lines.push(`Cash market (${fmtDateLong(cashT.date)}): FII ${buySell(cashT.fii_net)} ${cr(cashT.fii_net)}, DII ${buySell(cashT.dii_net)} ${cr(cashT.dii_net)}.`);
-    lines.push(`Last 5 sessions: FII ${buySell(cash.fii_net_5d)} ${cr(cash.fii_net_5d)}, DII ${buySell(cash.dii_net_5d)} ${cr(cash.dii_net_5d)}.`);
+    lines.push("", `💰 *Cash market (${fmtDateLong(cashT.date).replace(/^\w+, /, "")})*`);
+    lines.push(`• FII: net ${cashT.fii_net >= 0 ? "bought" : "sold"} ${cr(cashT.fii_net)}`);
+    lines.push(`• DII: net ${cashT.dii_net >= 0 ? "bought" : "sold"} ${cr(cashT.dii_net)}`);
+    lines.push(`• Last 5 days: FII ${sgn(cash.fii_net_5d)}${cr(cash.fii_net_5d)} | DII ${sgn(cash.dii_net_5d)}${cr(cash.dii_net_5d)}`);
   }
-  lines.push("More at https://get.greeknova.com\nEducational only. Not SEBI registered. Not investment advice.");
+  lines.push("", "🔗 More at https://get.greeknova.com", "_Educational only. Not SEBI registered. Not investment advice._");
   return { t, y, futStance, futMove, pctNow, pctPrev, clientStance, sameSide, cashT, headline, caption: lines.join("\n") };
 }
 

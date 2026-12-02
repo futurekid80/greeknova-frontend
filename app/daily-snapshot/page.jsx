@@ -69,11 +69,12 @@ function buildStory(summary, cash) {
   return { t, y, futStance, futMove, pctNow, pctPrev, clientStance, sameSide, cashT, headline, caption: lines.join("\n") };
 }
 
-const Panel = ({ title, color, children, style, icon }) => (
+const Panel = ({ title, color, children, style, icon, right }) => (
   <div style={{ background: "linear-gradient(180deg,#181b26,#11131a)", border: `1px solid ${C.border}`, borderRadius: 26, padding: "16px 26px", display: "flex", flexDirection: "column", ...style }}>
     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
       <span style={{ fontSize: 24 }}>{icon}</span>
-      <span style={{ color, fontSize: 22, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{title}</span>
+      <span style={{ color, fontSize: 22, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", whiteSpace: "nowrap" }}>{title}</span>
+      {right && <span style={{ marginLeft: "auto", whiteSpace: "nowrap" }}>{right}</span>}
     </div>
     {children}
   </div>
@@ -91,10 +92,10 @@ const Kpi = ({ icon, label, value, sub, color, accent }) => (
     <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 6, background: accent }} />
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
       <span style={{ width: 40, height: 40, borderRadius: 12, background: "rgba(255,255,255,0.07)", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>{icon}</span>
-      <span style={{ fontSize: 19, color: C.muted, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>{label}</span>
+      <span style={{ fontSize: 17, color: C.muted, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", whiteSpace: "nowrap" }}>{label}</span>
     </div>
-    <div style={{ fontSize: 50, fontWeight: 900, color, lineHeight: 1.1, marginTop: 14 }}>{value}</div>
-    <div style={{ fontSize: 22, color: C.muted, fontWeight: 600, marginTop: 6 }}>{sub}</div>
+    <div style={{ fontSize: 48, fontWeight: 900, color, lineHeight: 1.1, marginTop: 14, whiteSpace: "nowrap" }}>{value}</div>
+    <div style={{ fontSize: 21, color: C.muted, fontWeight: 600, marginTop: 6, whiteSpace: "nowrap" }}>{sub}</div>
   </div>
 );
 
@@ -298,12 +299,12 @@ export default function DailySnapshot() {
                       value={`${fShort ? "▼" : "▲"} ${fShort ? "SHORT" : "LONG"}`} sub={`${lakh(t.fii_fut_idx_net)} contracts`} />
                     <Kpi icon="👥" label="Clients" accent={C.client} color={cShort ? C.down : C.up}
                       value={`${cShort ? "▼" : "▲"} ${cShort ? "SHORT" : "LONG"}`} sub={`${lakh(t.client_idx_net)} contracts`} />
-                    <Kpi icon="⚖️" label="FII long share" accent={C.dii} color={C.text}
+                    <Kpi icon="⚖️" label="FII long %" accent={C.dii} color={C.text}
                       value={`${story.pctNow}%`} sub={dPct !== null ? `${dPct < 0 ? "▼" : "▲"} ${Math.abs(dPct)} pts vs yday` : "of positions"} />
                   </div>
 
                   {/* Tug of war */}
-                  <Panel icon="🪢" title={`FII vs Clients · ${story.sameSide ? "same side" : "opposite sides"}`} color={C.client}>
+                  <Panel icon="🪢" title="FII vs Clients" color={C.client} right={<Chip up={story.sameSide} size={18}>{story.sameSide ? "Same side" : "Opposite sides"}</Chip>}>
                     <Tug fii={t.fii_fut_idx_net} client={t.client_idx_net} />
                   </Panel>
 

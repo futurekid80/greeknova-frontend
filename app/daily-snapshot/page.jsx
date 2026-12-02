@@ -304,7 +304,7 @@ export default function DailySnapshot() {
                   </div>
 
                   {/* Tug of war */}
-                  <Panel icon="🪢" title="FII vs Clients" color={C.client} right={<Chip up={story.sameSide} size={18}>{story.sameSide ? "Same side" : "Opposite sides"}</Chip>}>
+                  <Panel icon="🪢" title="FII vs Clients" color={C.client} right={<span style={{ fontSize: 18, fontWeight: 800, padding: "6px 16px", borderRadius: 999, border: `2px solid ${story.sameSide ? C.up : C.fii}`, color: story.sameSide ? C.up : C.fii }}>{story.sameSide ? "Same side" : "⇄ Opposite sides"}</span>}>
                     <Tug fii={t.fii_fut_idx_net} client={t.client_idx_net} />
                   </Panel>
 

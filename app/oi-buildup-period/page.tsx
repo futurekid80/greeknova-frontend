@@ -21,6 +21,7 @@ interface BuildupRow {
   net_delta: number | null
   signal_type: string
   signal_label: string
+  recent?: { sessions: number; oi_pct: number; price_pct: number; signal_type: string | null } | null
 }
 
 interface BuildupData {
@@ -143,6 +144,21 @@ function BuildupCard({ r, onSymbolClick }: { r: BuildupRow; onSymbolClick: (sym:
           )}
         </div>
       </div>
+
+      {r.recent && (() => {
+        const rm = r.recent.signal_type ? SIGNAL_META[r.recent.signal_type] : null
+        const differs = r.recent.signal_type !== r.signal_type
+        return (
+          <div className={`mt-2 rounded-lg px-2.5 py-1.5 text-[11px] border ${differs ? 'border-amber-700/50 bg-amber-950/20' : 'border-gray-700/50 bg-black/20'}`}>
+            <p className="text-gray-300">
+              Last {r.recent.sessions} sessions: price <span className={r.recent.price_pct >= 0 ? 'text-emerald-400' : 'text-red-400'}>{fmt(r.recent.price_pct)}</span>
+              {' · '}OI <span className={r.recent.oi_pct >= 0 ? 'text-emerald-400' : 'text-red-400'}>{fmt(r.recent.oi_pct)}</span>
+              {' · '}<span className={rm ? rm.color : 'text-gray-400'}>{rm && r.recent.signal_type ? rm.icon + ' ' + r.recent.signal_type.split('_').map(w => w[0] + w.slice(1).toLowerCase()).join(' ') : 'no clear direction'}</span>
+            </p>
+            {differs && <p className="text-amber-300/80 mt-0.5">Recent trend differs from the full window above.</p>}
+          </div>
+        )
+      })()}
     </div>
   )
 }

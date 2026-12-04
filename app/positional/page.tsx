@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import StealthStocksDashboard from '@/components/StealthStocksDashboard'
 import Navbar from '@/components/Navbar'
+import { SECTOR_NAMES, sectorOf } from '@/lib/sectors'
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'https://api.greeknova.com'
 
@@ -204,6 +205,7 @@ function ConvictionCard({ s, rank, onSymbolClick }: { s: PIStock; rank: number; 
             </button>
           </div>
           <p className="text-sm text-gray-300 mt-0.5">₹{fmtCmp(s.cmp)}</p>
+          {sectorOf(s.symbol) && <p className="text-[10px] text-gray-500 mt-0.5">{sectorOf(s.symbol)}</p>}
         </div>
         <div className="text-right">
           <SignalBadge signal={s.signal} />
@@ -293,6 +295,7 @@ function SeriesRow({ s, i, onSymbolClick }: { s: PIStock; i: number; onSymbolCli
           {s.symbol}
         </button>
         <p className="text-xs text-gray-400">₹{fmtCmp(s.cmp)}</p>
+        {sectorOf(s.symbol) && <p className="text-[10px] text-gray-500">{sectorOf(s.symbol)}</p>}
       </td>
 
       {/* Series Signal */}
@@ -885,6 +888,8 @@ export default function PositionalIntelligence() {
   const [signalFilter, setSignalFilter] = useState<'all' | 'LONG_BUILDUP' | 'SHORT_BUILDUP'>('all')
   const [sortBy, setSortBy]   = useState<'consistency' | 'series_oi' | 'lb_days' | 'signal' | 'latest'>('consistency')
   const [historySymbol, setHistorySymbol] = useState<string | null>(null)
+  // Dec 4 2026: pick one sector (from the Sunday sector review) and see only its stocks in every list below
+  const [sector, setSector] = useState<string>('all')
   // Nov 3 2026: new Stealth dashboard is the default (?v=old = legacy cards); wider-net Stealth (all qualifying, uncapped; Elite + Strong by default, Watch behind a switch)
   const [wideStealth, setWideStealth] = useState(true)
   useEffect(() => {
@@ -936,6 +941,7 @@ export default function PositionalIntelligence() {
   // Filtered + sorted series buildup
   const seriesFiltered = (data?.series_buildup || [])
     .filter(s => signalFilter === 'all' || s.signal === signalFilter)
+    .filter(s => sector === 'all' || sectorOf(s.symbol) === sector)
     .sort((a, b) => {
       if (sortBy === 'consistency') return b.consistency_pct - a.consistency_pct
       if (sortBy === 'series_oi')   return b.series_oi_pct - a.series_oi_pct
@@ -976,8 +982,12 @@ export default function PositionalIntelligence() {
 
   if (!data) return null
 
-  const stealthAll = data.stealth_all || []
+  const inSector = (sym: string) => sector === 'all' || sectorOf(sym) === sector
+  const convictionShown = data.active_conviction.filter(x => inSector(x.symbol))
+  const stealthAll = (data.stealth_all || []).filter(x => inSector(x.symbol))
   const stealthShown = stealthAll.filter(x => x.tier === 'ELITE' || x.tier === 'STRONG')   // headline count = the default Elite + Strong view
+  const stealthCards = data.stealth_buildup.filter(x => inSector(x.symbol))
+  const volShown = data.vol_breakout.filter(x => inSector(x.symbol))
 
   const s = data.summary
 
@@ -1046,6 +1056,26 @@ export default function PositionalIntelligence() {
           <span className="ml-auto text-[10px] text-gray-600">Informational only · Not buy/sell advice</span>
         </div>
 
+        {/* ── Sector filter ───────────────────────────────────────────────── */}
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 bg-gray-900/40 border border-gray-800 rounded-xl">
+          <label htmlFor="sector-filter" className="text-sm text-gray-300 font-semibold">Sector</label>
+          <select
+            id="sector-filter"
+            value={sector}
+            onChange={e => setSector(e.target.value)}
+            className="text-sm bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-1.5 focus:outline-none focus:border-gray-500"
+          >
+            <option value="all">All sectors</option>
+            {SECTOR_NAMES.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <span className="text-xs text-gray-500">
+            {sector === 'all' ? 'Pick a sector to see only its stocks in every list below.' : `Showing ${sector} stocks only in every list below.`}
+          </span>
+          {sector !== 'all' && (
+            <button onClick={() => setSector('all')} className="text-xs text-gray-400 hover:text-white underline underline-offset-2">Clear</button>
+          )}
+        </div>
+
         {/* ── How To Read ─────────────────────────────────────────────────── */}
         <HowToRead data={data} />
 
@@ -1054,15 +1084,15 @@ export default function PositionalIntelligence() {
           <SectionHeader
             emoji="🔥"
             title="Active Conviction"
-            count={data.active_conviction.length}
+            count={convictionShown.length}
             subtitle="2+ consecutive FUT signal days — click any symbol for signal history"
             color="bg-orange-900/50 text-orange-300"
           />
-          {data.active_conviction.length === 0 ? (
-            <EmptyState message="No active conviction signals today. Check back during market hours." />
+          {convictionShown.length === 0 ? (
+            <EmptyState message={sector === 'all' ? 'No active conviction signals today. Check back during market hours.' : `No active conviction signals in ${sector} today.`} />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {data.active_conviction.map((s, i) => (
+              {convictionShown.map((s, i) => (
                 <ConvictionCard key={s.symbol} s={s} rank={i + 1} onSymbolClick={setHistorySymbol} />
               ))}
             </div>
@@ -1074,12 +1104,12 @@ export default function PositionalIntelligence() {
           <SectionHeader
             emoji="🕵️"
             title="Stealth + Volume Alerts"
-            count={(wideStealth && data.stealth_all ? stealthShown.length : data.stealth_buildup.length) + data.vol_breakout.length}
+            count={(wideStealth && data.stealth_all ? stealthShown.length : stealthCards.length) + volShown.length}
             subtitle="Today's stealth accumulation and volume-backed breakout signals"
             color="bg-amber-900/50 text-amber-300"
           />
-          {(wideStealth && data.stealth_all ? stealthShown.length : data.stealth_buildup.length) === 0 && data.vol_breakout.length === 0 ? (
-            <EmptyState message="No stealth or volume alerts today. Available during market hours (9:15 AM – 3:30 PM)." />
+          {(wideStealth && data.stealth_all ? stealthShown.length : stealthCards.length) === 0 && volShown.length === 0 ? (
+            <EmptyState message={sector === 'all' ? 'No stealth or volume alerts today. Available during market hours (9:15 AM – 3:30 PM).' : `No stealth or volume alerts in ${sector} today.`} />
           ) : (
             <div className="space-y-4">
               {wideStealth && data.stealth_all ? (
@@ -1098,19 +1128,19 @@ export default function PositionalIntelligence() {
                     )
                   }}
                 />
-              ) : data.stealth_buildup.length > 0 && (
+              ) : stealthCards.length > 0 && (
                 <>
                   <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">Stealth Buildup</p>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {data.stealth_buildup.map(s => <StealthCard key={s.symbol} s={s} onSymbolClick={setHistorySymbol} wall={wallMap[s.symbol]} />)}
+                    {stealthCards.map(s => <StealthCard key={s.symbol} s={s} onSymbolClick={setHistorySymbol} wall={wallMap[s.symbol]} />)}
                   </div>
                 </>
               )}
-              {data.vol_breakout.length > 0 && (
+              {volShown.length > 0 && (
                 <>
                   <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider mt-2">Vol + OI Breakout</p>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {data.vol_breakout.map(s => <VolCard key={s.symbol} s={s} />)}
+                    {volShown.map(s => <VolCard key={s.symbol} s={s} />)}
                   </div>
                 </>
               )}
@@ -1141,7 +1171,7 @@ export default function PositionalIntelligence() {
           </div>
 
           {seriesFiltered.length === 0 ? (
-            <EmptyState message="No series buildup matches the current filter." />
+            <EmptyState message={sector === 'all' ? 'No series buildup matches the current filter.' : `No series buildup in ${sector} matches the current filter.`} />
           ) : (
             <div className="rounded-2xl border border-gray-800 overflow-hidden">
               <table className="w-full">

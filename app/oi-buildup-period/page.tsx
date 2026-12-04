@@ -1,5 +1,6 @@
 'use client'
 import Navbar from '@/components/Navbar'
+import { SECTOR_NAMES } from '@/lib/sectors'
 import SignalHistoryPopup from '@/components/SignalHistoryPopup'
 import { useState, useEffect, useCallback } from 'react'
 import { ALL_SYMBOLS } from '@/lib/symbols'
@@ -8,6 +9,7 @@ const API = 'https://api.greeknova.com'
 
 interface BuildupRow {
   symbol: string
+  sector?: string | null
   trading_days?: number
   start_date: string
   end_date: string
@@ -93,6 +95,7 @@ function BuildupCard({ r, onSymbolClick }: { r: BuildupRow; onSymbolClick: (sym:
             {r.symbol}
           </button>
           <p className="text-sm text-gray-300 mt-0.5">₹{fmtCmp(r.close_price)}</p>
+          {r.sector && <p className="text-[10px] text-gray-500 mt-0.5">{r.sector}</p>}
         </div>
         <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${m.color} ${m.badgeBg}`}>
           {m.icon} {r.signal_label}
@@ -150,6 +153,8 @@ export default function OIBuildupPeriod() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'STEALTH' | 'LONG_BUILDUP' | 'SHORT_BUILDUP' | 'SHORT_COVERING' | 'LONG_UNWINDING'>('all')
   const [historySymbol, setHistorySymbol] = useState<string | null>(null)
+  // Dec 4 2026: one-sector view for the Sunday sector review. The server applies it before its top-30 cut.
+  const [sector, setSector] = useState<string>('all')
   // Stock search: look up any stock, even one below the list's +/-2% cut-off or outside the top 30
   const [query, setQuery] = useState('')
   const [searched, setSearched] = useState<string | null>(null)
@@ -180,10 +185,10 @@ export default function OIBuildupPeriod() {
 
   const clearSearch = () => { setSearched(null); setSearchRow(null); setSuggestions([]); setCorpAction(false); setQuery('') }
 
-  const fetchData = useCallback(async (p: string) => {
+  const fetchData = useCallback(async (p: string, sec: string) => {
     setLoading(true)
     try {
-      const res = await fetch(`${API}/oi-buildup-period?period=${p}`)
+      const res = await fetch(`${API}/oi-buildup-period?period=${p}${sec !== 'all' ? `&sector=${encodeURIComponent(sec)}` : ''}`)
       const json = await res.json()
       setData(json)
     } catch (e) {
@@ -192,7 +197,7 @@ export default function OIBuildupPeriod() {
     setLoading(false)
   }, [])
 
-  useEffect(() => { fetchData(period) }, [period, fetchData])
+  useEffect(() => { fetchData(period, sector) }, [period, sector, fetchData])
   useEffect(() => { if (searched) runSearch(searched, period) }, [period])  // keep the searched stock in step with Weekly/Monthly
 
   const filtered = (data?.results || []).filter(r => {
@@ -335,6 +340,22 @@ export default function OIBuildupPeriod() {
           </div>
         )}
 
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
+          <label htmlFor="sector-filter" className="text-xs text-gray-400 font-semibold">Sector</label>
+          <select
+            id="sector-filter"
+            value={sector}
+            onChange={e => setSector(e.target.value)}
+            className="text-xs bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-1.5 focus:outline-none focus:border-gray-500"
+          >
+            <option value="all">All sectors</option>
+            {SECTOR_NAMES.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+          {sector !== 'all' && (
+            <button onClick={() => setSector('all')} className="text-xs text-gray-400 hover:text-white underline underline-offset-2">Clear</button>
+          )}
+        </div>
+
         <div className="flex items-center gap-2 mb-5 flex-wrap">
           {(['all', 'STEALTH', 'LONG_BUILDUP', 'SHORT_BUILDUP', 'SHORT_COVERING', 'LONG_UNWINDING'] as const).map(f => (
             <button
@@ -355,7 +376,7 @@ export default function OIBuildupPeriod() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 border border-gray-800/50 rounded-2xl">
-            <p className="text-gray-500 text-sm">No {period} buildup signals match this filter right now.</p>
+            <p className="text-gray-500 text-sm">No {period} buildup signals{sector !== 'all' ? ` in ${sector}` : ''} match this filter right now.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

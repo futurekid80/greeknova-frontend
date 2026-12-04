@@ -222,7 +222,7 @@ export default function OIBuildupPeriod() {
               📊 {period === 'weekly' ? 'Weekly' : 'Monthly'} OI Buildup
             </h1>
             <p className="text-gray-500 text-sm">
-              Cumulative FUT OI change over the last {data?.trading_days || (period === 'weekly' ? 5 : 20)} trading days
+              Cumulative FUT OI change over {data?.results?.[0]?.trading_days ? (period === 'monthly' ? 'the' : 'the last') : 'the last'} {data?.results?.[0]?.trading_days || data?.trading_days || (period === 'weekly' ? 5 : 20)} trading days
               {data && data.results[0] ? ` · ${fmtDate(data.results[0].start_date)} → ${fmtDate(data.results[0].end_date)}` : ''}
             </p>
           </div>

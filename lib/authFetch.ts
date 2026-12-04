@@ -122,6 +122,50 @@ export function clearCachedMarketData() {
   } catch {}
 }
 
+// Dec 4 2026: several members were logged out 3 times in a morning. The logs showed 4 to 6 token
+// refreshes about 4 seconds apart and then a sign-out: every failed call forced its OWN refresh,
+// the refreshes tripped each other up, and the app gave up. Now all failed calls share ONE refresh,
+// a call whose token is already out of date just uses the newer token, and forced refreshes are
+// spaced at least 30 seconds apart.
+let refreshInFlight: Promise<string | null> | null = null
+let lastForcedRefreshAt = 0
+async function sharedRefresh(staleToken: string | null, respectCooldown: boolean): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const current = data.session?.access_token || null
+    if (current && staleToken && current !== staleToken) return current
+  } catch (e) {
+    // fall through to a real refresh
+  }
+  if (refreshInFlight) return refreshInFlight
+  if (respectCooldown && Date.now() - lastForcedRefreshAt < 30000) return null
+  lastForcedRefreshAt = Date.now()
+  refreshInFlight = (async () => {
+    try {
+      const { data } = await supabase.auth.refreshSession()
+      return data.session?.access_token || null
+    } catch (e) {
+      return null
+    } finally {
+      setTimeout(() => { refreshInFlight = null }, 0)
+    }
+  })()
+  return refreshInFlight
+}
+
+// A late answer meant for an OLD sign-in (the person has logged in again since) must never
+// sign out the NEW one. True only when the answer belongs to the sign-in that is live now.
+async function isCurrentToken(usedToken?: string): Promise<boolean> {
+  if (!usedToken) return true
+  try {
+    const { data } = await supabase.auth.getSession()
+    const current = data.session?.access_token
+    return !current || current === usedToken
+  } catch (e) {
+    return true
+  }
+}
+
 // Oct 14 2026: kite_session_stale means the GreekNova (Supabase) session is
 // still technically valid but the Zerodha login behind it isn't current for
 // today -- Zerodha requires data to stop the moment that's true, not just
@@ -137,7 +181,10 @@ function forceReLoginForStaleKite() {
     sessionStorage.setItem('gn_login_return_to', window.location.pathname + window.location.search)
   } catch {}
   clearCachedMarketData()
-  supabase.auth.signOut().finally(() => {
+  // Dec 4 2026: was a global sign-out, which also killed a fresh login made a moment earlier on
+  // another tab or device. The API itself already blocks data while the Zerodha login is stale,
+  // so signing out this browser only is enough.
+  supabase.auth.signOut({ scope: 'local' }).finally(() => {
     window.location.href = '/login?error=kite_session_stale'
   })
 }
@@ -158,8 +205,7 @@ async function recoverFromDeadSession() {
     await new Promise((r) => setTimeout(r, 1500))
     let alive = false
     try {
-      const { data } = await supabase.auth.refreshSession()
-      alive = !!data.session
+      alive = !!(await sharedRefresh(null, false))
     } catch (e) {
       alive = false
     }
@@ -177,13 +223,13 @@ async function recoverFromDeadSession() {
   }
 }
 
-async function watchAccess(p: Promise<Response>, gated: boolean): Promise<Response> {
+async function watchAccess(p: Promise<Response>, gated: boolean, usedToken?: string): Promise<Response> {
   const res = await p
   if (gated && (res.status === 401 || res.status === 403)) {
     try {
       const j = await res.clone().json()
       if (j && j.code === 'kite_session_stale') {
-        forceReLoginForStaleKite()
+        if (await isCurrentToken(usedToken)) forceReLoginForStaleKite()
       } else if (j && (j.code === 'user_trial_expired' || j.code === 'user_member_expired')) {
         showExpiredCard(j.code)
       } else if (j && (j.code === 'user_no_token' || j.code === 'user_bad_token' || j.code === 'user_not_member')) {
@@ -256,21 +302,20 @@ if (typeof window !== 'undefined' && !window.__gnAuthFetchInstalled) {
           // caller's error handling individually.
           if (res.status === 401) {
             try {
-              const { data: refreshed } = await supabase.auth.refreshSession()
-              const newToken = refreshed.session?.access_token
+              const newToken = await sharedRefresh(token, true)
               if (newToken && newToken !== token) {
                 const retryHeaders = new Headers(
                   init?.headers || (input instanceof Request ? input.headers : undefined)
                 )
                 retryHeaders.set('Authorization', `Bearer ${newToken}`)
-                return watchAccess(originalFetch(input, { ...init, headers: retryHeaders }), true)
+                return watchAccess(originalFetch(input, { ...init, headers: retryHeaders }), true, newToken)
               }
             } catch (e) {
               // refresh itself failed (e.g. truly signed out) -- fall through
               // to the original 401 response, same as before this fix
             }
           }
-          return watchAccess(Promise.resolve(res), true)
+          return watchAccess(Promise.resolve(res), true, token)
         }
       }
     } catch (e) {

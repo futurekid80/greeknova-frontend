@@ -24,6 +24,14 @@ interface Data {
   sectors: Sec[]
 }
 
+type SortKey = 'default' | 'sector' | 'ret5' | 'ret20' | 'ret60' | 'rs20' | 'momentum' | 'participation'
+const PHASES = ['All', 'Leading', 'Improving', 'Weakening', 'Lagging']
+const SORT_COLS: { key: SortKey; label: string; right?: boolean }[] = [
+  { key: 'sector', label: 'Sector' }, { key: 'ret5', label: '5d', right: true }, { key: 'ret20', label: '20d', right: true },
+  { key: 'ret60', label: '60d', right: true }, { key: 'rs20', label: 'RS (20d)' }, { key: 'momentum', label: 'Momentum', right: true },
+  { key: 'participation', label: 'Participation', right: true },
+]
+
 const PHASE_STYLE: Record<string, string> = {
   Leading: 'text-emerald-300 border-emerald-700 bg-emerald-950/40',
   Improving: 'text-sky-300 border-sky-700 bg-sky-950/40',
@@ -65,6 +73,10 @@ export default function SectorRsPage() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
+  const [phaseFilter, setPhaseFilter] = useState<string>('All')
+  const [hideSmall, setHideSmall] = useState(false)
+  const [sortKey, setSortKey] = useState<SortKey>('default')
+  const [sortDir, setSortDir] = useState<1 | -1>(-1)
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true); setErr('')
@@ -109,6 +121,23 @@ export default function SectorRsPage() {
     </div>
   )
 
+  const visible = (data?.sectors ?? [])
+    .filter(s => (phaseFilter === 'All' || s.phase === phaseFilter) && !(hideSmall && s.low_confidence))
+    .slice()
+  if (sortKey !== 'default') {
+    visible.sort((a, b) => {
+      if (sortKey === 'sector') return sortDir * a.sector.localeCompare(b.sector)
+      const av = a[sortKey] as number | null, bv = b[sortKey] as number | null
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      return sortDir * (av - bv)
+    })
+  }
+  const clickSort = (k: SortKey) => {
+    if (sortKey === k) setSortDir(d => (d === 1 ? -1 : 1))
+    else { setSortKey(k); setSortDir(k === 'sector' ? 1 : -1) }
+  }
   const improving = data?.sectors.filter(s => s.phase === 'Improving' && !s.low_confidence) ?? []
   const weakening = data?.sectors.filter(s => s.phase === 'Weakening' && !s.low_confidence) ?? []
   const b = data?.breadth
@@ -175,17 +204,40 @@ export default function SectorRsPage() {
               Sectors with fewer than 5 stocks are shown last and are low confidence.
             </div>
 
+            {/* Filters */}
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              {PHASES.map(p => {
+                const n = p === 'All' ? data.sectors.length : data.sectors.filter(x => x.phase === p).length
+                const on = phaseFilter === p
+                return (
+                  <button key={p} onClick={() => setPhaseFilter(p)}
+                    className={`text-[11px] font-bold px-3 py-1.5 rounded-full border ${on ? 'bg-white text-black border-white' : 'text-gray-300 border-gray-700 hover:text-white'}`}>
+                    {p} <span className={on ? 'text-gray-600' : 'text-gray-500'}>{n}</span>
+                  </button>
+                )
+              })}
+              <label className="flex items-center gap-1.5 text-[11px] text-gray-400 ml-2 cursor-pointer">
+                <input type="checkbox" checked={hideSmall} onChange={e => setHideSmall(e.target.checked)} /> Hide sectors with under 5 stocks
+              </label>
+              <span className="text-[11px] text-gray-600 ml-auto">Tap a column heading to sort</span>
+            </div>
+
             {/* Table */}
             <div className="overflow-x-auto border border-gray-800 rounded-xl">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="text-[10px] uppercase tracking-wide text-gray-500 text-left border-b border-gray-800">
-                    <th className="px-3 py-2">Sector</th><th className="px-2 py-2 text-right">5d</th><th className="px-2 py-2 text-right">20d</th><th className="px-2 py-2 text-right">60d</th>
-                    <th className="px-3 py-2 w-36">RS (20d)</th><th className="px-2 py-2 text-right">Momentum</th><th className="px-2 py-2 text-right">Participation</th><th className="px-3 py-2">Phase</th><th className="px-3 py-2">OI mix (5d)</th>
+                    {SORT_COLS.map(c => (
+                      <th key={c.key} onClick={() => clickSort(c.key)}
+                        className={`px-3 py-2 cursor-pointer select-none hover:text-gray-300 ${c.right ? 'text-right' : ''} ${c.key === 'rs20' ? 'w-36' : ''}`}>
+                        {c.label}{sortKey === c.key ? (sortDir === -1 ? ' ↓' : ' ↑') : ''}
+                      </th>
+                    ))}
+                    <th className="px-3 py-2">Phase</th><th className="px-3 py-2">OI mix (5d)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.sectors.map(s => (
+                  {visible.map(s => (
                     <Fragment key={s.sector}>
                       <tr onClick={() => setSelected(selected === s.sector ? null : s.sector)} className={`border-b border-gray-800/60 cursor-pointer hover:bg-gray-900/60 ${s.low_confidence ? 'opacity-60' : ''}`}>
                         <td className="px-3 py-2 font-bold">{s.sector} <span className="text-gray-500 font-normal">· {s.stocks}{s.low_confidence ? ' · few stocks' : ''}</span></td>
@@ -220,6 +272,7 @@ export default function SectorRsPage() {
                   ))}
                 </tbody>
               </table>
+              {visible.length === 0 && <p className="text-sm text-gray-500 px-4 py-6">No sectors match this filter right now.</p>}
             </div>
 
             <p className="text-[11px] text-gray-500 mt-3">{data.note}</p>

@@ -208,11 +208,20 @@ export default function SectorRsPage() {
               </div>
             </div>
 
-            <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed">
-              <b className="text-gray-200">How to read:</b> <b className="text-gray-200">RS</b> is the sector&apos;s typical stock minus the typical F&amp;O stock over 20 days (above 0 = ahead of the market). <b className="text-gray-200">Momentum</b> is how that RS changed in the last 5 sessions. <b className="text-gray-200">Participation</b> is the share of the sector&apos;s stocks above their own 20-day average. A sector moving on few stocks is weak, however big its RS.
-              {' '}{Object.entries(PHASE_HELP).map(([k, v]) => <span key={k}><b className="text-gray-200">{k}</b> = {v}. </span>)}
-              Sectors with fewer than 5 stocks are shown last and are low confidence.
-            </div>
+            <details open className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed">
+              <summary className="cursor-pointer text-sm font-bold text-gray-200">How to read this page</summary>
+              <ol className="list-decimal pl-5 mt-3 space-y-1.5">
+                <li><b className="text-gray-200">Top cards:</b> how many stocks are up or down today, and what share of stocks sit above their own 20-day average. It tells you whether the market is broad or narrow.</li>
+                <li><b className="text-gray-200">Phase</b> shows where a sector stands against the typical F&amp;O stock. <b className="text-gray-200">Leading</b> = ahead and still gaining. <b className="text-gray-200">Improving</b> = behind but gaining (the &quot;next to turn&quot; list). <b className="text-gray-200">Weakening</b> = ahead but fading. <b className="text-gray-200">Lagging</b> = behind and still fading.</li>
+                <li><b className="text-gray-200">RS</b> = the sector&apos;s typical stock move over 20 days minus the typical F&amp;O stock. Above 0 means ahead of the market. <b className="text-gray-200">Momentum</b> = how that RS changed over the last 5 sessions (▲ gaining, ▼ losing).</li>
+                <li><b className="text-gray-200">Participation</b> = share of the sector&apos;s stocks above their own 20-day average. High means the move is broad. Low means a few stocks are doing the work.</li>
+                <li><b className="text-gray-200">Quiet build</b> = share of the sector&apos;s stocks whose futures OI rose clearly over 5 sessions while price stayed in a narrow range. A purple dot (early build) means this is high while the sector&apos;s price has not yet moved ahead. This is the early signal we are testing.</li>
+                <li><b className="text-gray-200">OI mix</b> = a side check. LB long buildup, SC short covering, SB short buildup, LU long unwinding, counted over the last 5 sessions.</li>
+                <li><b className="text-gray-200">Click a sector</b> to see its stocks: each stock&apos;s 20-day move, how far it is ahead of or behind its sector, its last 5 days, and its OI pattern.</li>
+                <li><b className="text-gray-200">History check</b> (bottom) tests whether early build has actually shown up before sectors did better. Sectors with under 5 stocks are shown faded because one stock can flip them.</li>
+              </ol>
+              <p className="mt-3 text-gray-500">This page shows what is changing. It is not a buy or sell signal.</p>
+            </details>
 
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -273,14 +282,15 @@ export default function SectorRsPage() {
                             {s.stealth && s.stealth.names.length > 0 && (
                               <p className="text-[11px] text-violet-300 mb-2">Quiet build-up now: {s.stealth.names.map(x => `${x.symbol} (OI ${sign(x.oi, 0)}%, price ${sign(x.px, 1)}%)`).join(' · ')}</p>
                             )}
-                            <p className="text-[11px] text-gray-500 mb-2">Stocks ranked by 20-day move versus the sector&apos;s typical stock. ● above 20-day average, ○ below.</p>
-                            <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
+                            <p className="text-[11px] text-gray-500 mb-2">Each stock: its 20-day price move; how many percentage points it is ahead of (+) or behind (−) the sector&apos;s typical stock; its price move over the last 5 sessions; and its OI pattern over those 5 sessions. ● = above its own 20-day average, ○ = below. Sorted by the &quot;vs sector&quot; number.</p>
+                            <div className="grid gap-x-8 gap-y-1.5 lg:grid-cols-2">
                               {s.stock_rows.map(r => (
-                                <div key={r.symbol} className="flex items-center gap-2 text-[11px]">
+                                <div key={r.symbol} className="flex items-center gap-3 text-[11px]">
                                   <span className={r.above20 ? 'text-emerald-400' : 'text-gray-600'}>{r.above20 == null ? '·' : r.above20 ? '●' : '○'}</span>
                                   <span className="w-24 font-bold truncate">{r.symbol}</span>
-                                  <span className={`w-14 text-right ${tone(r.ret20)}`}>{sign(r.ret20)}%</span>
-                                  <span className={`w-14 text-right ${tone(r.rel20)}`}>{sign(r.rel20)} rel</span>
+                                  <span className="w-20 text-right"><span className="text-gray-600 text-[10px]">20d </span><span className={tone(r.ret20)}>{sign(r.ret20)}%</span></span>
+                                  <span className="w-28 text-right"><span className="text-gray-600 text-[10px]">vs sector </span><span className={tone(r.rel20)}>{sign(r.rel20)} pts</span></span>
+                                  <span className="w-16 text-right"><span className="text-gray-600 text-[10px]">5d </span><span className={tone(r.ret5)}>{r.ret5 == null ? '—' : `${sign(r.ret5)}%`}</span></span>
                                   <span className="text-gray-500 truncate">{r.oi_state ? STATE_NAME[r.oi_state] : ''}</span>
                                 </div>
                               ))}

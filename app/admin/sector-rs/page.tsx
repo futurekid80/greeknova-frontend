@@ -70,6 +70,82 @@ function RsBar({ v }: { v: number }) {
   )
 }
 
+
+const PHASE_COLOR: Record<string, string> = { Leading: '#10b981', Improving: '#38bdf8', Weakening: '#f59e0b', Lagging: '#ef4444' }
+
+function RotationMap({ sectors, selected, onPick }: { sectors: Sec[]; selected: string | null; onPick: (name: string) => void }) {
+  const W = 900, H = 520, L = 20, R = 20, T = 20, B = 20
+  const pts = sectors.filter(s => !s.low_confidence && s.momentum != null)
+  if (pts.length < 3) return null
+  const mx = Math.max(4, ...pts.map(s => Math.abs(s.rs20))) * 1.15
+  const my = Math.max(3, ...pts.map(s => Math.abs(s.momentum as number))) * 1.15
+  const X = (v: number) => L + ((v + mx) / (2 * mx)) * (W - L - R)
+  const Y = (v: number) => T + ((my - v) / (2 * my)) * (H - T - B)
+  const cx = X(0), cy = Y(0)
+
+  // place labels greedily so they never sit on a bubble, a quadrant title, another label, or run off the map
+  const bub = pts.map(s => { const r = 6 + Math.sqrt(s.stocks) * 1.1; return { x: X(s.rs20) - r, y: Y(s.momentum as number) - r, w: 2 * r, h: 2 * r } })
+  const placed: { x: number; y: number; w: number; h: number }[] = [
+    ...bub,
+    { x: L, y: T, w: 150, h: 46 }, { x: W - R - 150, y: T, w: 150, h: 46 },
+    { x: L, y: H - B - 48, w: 190, h: 48 }, { x: W - R - 150, y: H - B - 48, w: 150, h: 48 },
+  ]
+  const hit = (a: { x: number; y: number; w: number; h: number }) =>
+    a.x < L || a.x + a.w > W - R || a.y < T || a.y + a.h > H - B ||
+    placed.some(b => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y)
+  const items = [...pts].sort((a, b) => b.stocks - a.stocks).map(s => {
+    const x = X(s.rs20), y = Y(s.momentum as number)
+    const r = 6 + Math.sqrt(s.stocks) * 1.1
+    const w = s.sector.length * 6.4 + 4, h = 13
+    const cands = [
+      { tx: x + r + 4, ty: y + 4, a: 'start', box: { x: x + r + 2, y: y - 8, w, h } },
+      { tx: x - r - 4, ty: y + 4, a: 'end', box: { x: x - r - 2 - w, y: y - 8, w, h } },
+      { tx: x, ty: y - r - 6, a: 'middle', box: { x: x - w / 2, y: y - r - 17, w, h } },
+      { tx: x, ty: y + r + 14, a: 'middle', box: { x: x - w / 2, y: y + r + 3, w, h } },
+      { tx: x + r + 4, ty: y - r - 4, a: 'start', box: { x: x + r + 2, y: y - r - 15, w, h } },
+      { tx: x - r - 4, ty: y + r + 14, a: 'end', box: { x: x - r - 2 - w, y: y + r + 3, w, h } },
+    ]
+    const pick = cands.find(c => !hit(c.box)) || cands[0]
+    placed.push(pick.box)
+    return { s, x, y, r, pick }
+  })
+
+  return (
+    <div className="mb-5">
+      <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-3 md:p-4">
+        <p className="text-sm font-bold mb-1">Sector map: where is each sector heading?</p>
+        <p className="text-[11px] text-gray-500 mb-2">Each bubble is a sector. <b className="text-gray-300">Right</b> = ahead of the market. <b className="text-gray-300">Up</b> = gaining on the market. Tap a bubble to jump to its row. A purple ring means quiet OI build-up. Bigger bubble = more stocks.</p>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Sector rotation map">
+          <rect x={cx} y={T} width={W - R - cx} height={cy - T} fill="rgba(16,185,129,0.07)" />
+          <rect x={L} y={T} width={cx - L} height={cy - T} fill="rgba(56,189,248,0.07)" />
+          <rect x={cx} y={cy} width={W - R - cx} height={H - B - cy} fill="rgba(245,158,11,0.07)" />
+          <rect x={L} y={cy} width={cx - L} height={H - B - cy} fill="rgba(239,68,68,0.07)" />
+          <line x1={cx} y1={T} x2={cx} y2={H - B} stroke="#4b5563" strokeWidth="1" />
+          <line x1={L} y1={cy} x2={W - R} y2={cy} stroke="#4b5563" strokeWidth="1" />
+          <text x={W - R - 8} y={T + 22} textAnchor="end" fontSize="20" fontWeight="800" fill="#10b981" opacity="0.85">LEADING</text>
+          <text x={W - R - 8} y={T + 40} textAnchor="end" fontSize="11" fill="#10b981" opacity="0.7">ahead and gaining</text>
+          <text x={L + 8} y={T + 22} fontSize="20" fontWeight="800" fill="#38bdf8" opacity="0.85">IMPROVING</text>
+          <text x={L + 8} y={T + 40} fontSize="11" fill="#38bdf8" opacity="0.7">behind but waking up</text>
+          <text x={W - R - 8} y={H - B - 26} textAnchor="end" fontSize="20" fontWeight="800" fill="#f59e0b" opacity="0.85">WEAKENING</text>
+          <text x={W - R - 8} y={H - B - 8} textAnchor="end" fontSize="11" fill="#f59e0b" opacity="0.7">ahead but tiring</text>
+          <text x={L + 8} y={H - B - 26} fontSize="20" fontWeight="800" fill="#ef4444" opacity="0.85">LAGGING</text>
+          <text x={L + 8} y={H - B - 8} fontSize="11" fill="#ef4444" opacity="0.7">behind and still falling back</text>
+          {items.map(({ s, x, y, r, pick }) => {
+            const on = selected === s.sector
+            return (
+              <g key={s.sector} onClick={() => onPick(s.sector)} style={{ cursor: 'pointer' }}>
+                <title>{`${s.sector}: RS ${sign(s.rs20)}, momentum ${sign(s.momentum)}, participation ${s.participation ?? '—'}%${s.stealth ? `, quiet build ${s.stealth.share}%` : ''}`}</title>
+                <circle cx={x} cy={y} r={r} fill={PHASE_COLOR[s.phase] || '#9ca3af'} fillOpacity="0.55" stroke={s.early ? '#a78bfa' : on ? '#ffffff' : PHASE_COLOR[s.phase]} strokeWidth={s.early ? 3.5 : on ? 2.5 : 1.2} />
+                <text x={pick.tx} y={pick.ty} textAnchor={pick.a as 'start' | 'end' | 'middle'} fontSize="11.5" fontWeight="600" fill="#e5e7eb" stroke="#07070e" strokeWidth="3" paintOrder="stroke">{s.sector}</text>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+    </div>
+  )
+}
+
 export default function SectorRsPage() {
   const [checking, setChecking] = useState(true)
   const [authorized, setAuthorized] = useState(false)
@@ -192,6 +268,11 @@ export default function SectorRsPage() {
               </div>
             </div>
 
+            <RotationMap sectors={data.sectors} selected={selected} onPick={(name) => {
+              setPhaseFilter('All'); setSelected(name)
+              setTimeout(() => document.getElementById('sector-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+            }} />
+
             {/* Next to turn */}
             <div className="grid gap-3 md:grid-cols-3 mb-5">
               <div className="border border-sky-800/60 bg-sky-950/20 rounded-xl p-4">
@@ -242,7 +323,7 @@ export default function SectorRsPage() {
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto border border-gray-800 rounded-xl">
+            <div id="sector-table" className="overflow-x-auto border border-gray-800 rounded-xl">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="text-[10px] uppercase tracking-wide text-gray-500 text-left border-b border-gray-800">

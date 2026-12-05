@@ -14,7 +14,7 @@ interface Sec {
   sector: string; stocks: number; low_confidence: boolean
   ret5: number | null; ret20: number; ret60: number | null
   rs5: number | null; rs20: number; rs60: number | null; momentum: number | null; phase: string
-  participation: number | null; early?: boolean
+  participation: number | null; trail?: { rs20: number; momentum: number }[]; early?: boolean
   stealth?: { share: number; count: number; n: number; share_5d_ago: number | null; names: { symbol: string; oi: number; px: number }[] } | null
   oi_counts: Record<string, number>; stock_rows: StockRow[]; rank20?: number
 }
@@ -74,6 +74,8 @@ function RsBar({ v }: { v: number }) {
 const PHASE_COLOR: Record<string, string> = { Leading: '#10b981', Improving: '#38bdf8', Weakening: '#f59e0b', Lagging: '#ef4444' }
 
 function RotationMap({ sectors, selected, onPick }: { sectors: Sec[]; selected: string | null; onPick: (name: string) => void }) {
+  const [trails, setTrails] = useState(false)
+  const [hover, setHover] = useState<string | null>(null)
   const W = 900, H = 520, L = 20, R = 20, T = 20, B = 20
   const pts = sectors.filter(s => !s.low_confidence && s.momentum != null)
   if (pts.length < 3) return null
@@ -82,6 +84,8 @@ function RotationMap({ sectors, selected, onPick }: { sectors: Sec[]; selected: 
   const X = (v: number) => L + ((v + mx) / (2 * mx)) * (W - L - R)
   const Y = (v: number) => T + ((my - v) / (2 * my)) * (H - T - B)
   const cx = X(0), cy = Y(0)
+  const clampX = (v: number) => Math.max(L + 4, Math.min(W - R - 4, X(v)))
+  const clampY = (v: number) => Math.max(T + 4, Math.min(H - B - 4, Y(v)))
 
   // place labels greedily so they never sit on a bubble, a quadrant title, another label, or run off the map
   const bub = pts.map(s => { const r = 6 + Math.sqrt(s.stocks) * 1.1; return { x: X(s.rs20) - r, y: Y(s.momentum as number) - r, w: 2 * r, h: 2 * r } })
@@ -114,7 +118,8 @@ function RotationMap({ sectors, selected, onPick }: { sectors: Sec[]; selected: 
     <div className="mb-5">
       <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-3 md:p-4">
         <p className="text-sm font-bold mb-1">Sector map: where is each sector heading?</p>
-        <p className="text-[11px] text-gray-500 mb-2">Each bubble is a sector. <b className="text-gray-300">Right</b> = ahead of the market. <b className="text-gray-300">Up</b> = gaining on the market. Tap a bubble to jump to its row. A purple ring means quiet OI build-up. Bigger bubble = more stocks.</p>
+        <p className="text-[11px] text-gray-500 mb-2">Each bubble is a sector. <b className="text-gray-300">Right</b> = ahead of the market. <b className="text-gray-300">Up</b> = gaining on the market. Tap a bubble to jump to its row. A purple ring means quiet OI build-up. Bigger bubble = more stocks. Hover a bubble to see where that sector was 10 and 5 sessions ago (the arrow shows its path).</p>
+        <label className="flex items-center gap-1.5 text-[11px] text-gray-400 mb-1 cursor-pointer w-fit"><input type="checkbox" checked={trails} onChange={e => setTrails(e.target.checked)} /> Show paths for all sectors at once (busy)</label>
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Sector rotation map">
           <rect x={cx} y={T} width={W - R - cx} height={cy - T} fill="rgba(16,185,129,0.07)" />
           <rect x={L} y={T} width={cx - L} height={cy - T} fill="rgba(56,189,248,0.07)" />
@@ -130,10 +135,31 @@ function RotationMap({ sectors, selected, onPick }: { sectors: Sec[]; selected: 
           <text x={W - R - 8} y={H - B - 8} textAnchor="end" fontSize="11" fill="#f59e0b" opacity="0.7">ahead but tiring</text>
           <text x={L + 8} y={H - B - 26} fontSize="20" fontWeight="800" fill="#ef4444" opacity="0.85">LAGGING</text>
           <text x={L + 8} y={H - B - 8} fontSize="11" fill="#ef4444" opacity="0.7">behind and still falling back</text>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9ca3af" /></marker>
+          </defs>
+          {items.map(({ s, x, y, r }) => {
+            if (!(trails || hover === s.sector || selected === s.sector)) return null
+            if (!s.trail || s.trail.length < 2) return null
+            const p0 = s.trail[0], p1 = s.trail[1]
+            const pts2 = [[clampX(p0.rs20), clampY(p0.momentum)], [clampX(p1.rs20), clampY(p1.momentum)], [x, y]]
+            const col = PHASE_COLOR[s.phase] || '#9ca3af'
+            // stop the final segment at the bubble edge so the arrowhead is visible
+            const dx = x - pts2[1][0], dy = y - pts2[1][1], len = Math.hypot(dx, dy) || 1
+            const ex = x - (dx / len) * (r + 2), ey = y - (dy / len) * (r + 2)
+            return (
+              <g key={s.sector + '-t'} opacity="0.75" style={{ pointerEvents: 'none' }}>
+                <polyline points={`${pts2[0][0]},${pts2[0][1]} ${pts2[1][0]},${pts2[1][1]}`} fill="none" stroke={col} strokeWidth="1.2" strokeDasharray="3 3" opacity="0.55" />
+                <line x1={pts2[1][0]} y1={pts2[1][1]} x2={ex} y2={ey} stroke={col} strokeWidth="1.8" markerEnd="url(#arr)" />
+                <circle cx={pts2[0][0]} cy={pts2[0][1]} r="2.2" fill={col} opacity="0.5" />
+                <circle cx={pts2[1][0]} cy={pts2[1][1]} r="3" fill={col} opacity="0.7" />
+              </g>
+            )
+          })}
           {items.map(({ s, x, y, r, pick }) => {
             const on = selected === s.sector
             return (
-              <g key={s.sector} onClick={() => onPick(s.sector)} style={{ cursor: 'pointer' }}>
+              <g key={s.sector} onClick={() => onPick(s.sector)} onMouseEnter={() => setHover(s.sector)} onMouseLeave={() => setHover(null)} style={{ cursor: 'pointer' }}>
                 <title>{`${s.sector}: RS ${sign(s.rs20)}, momentum ${sign(s.momentum)}, participation ${s.participation ?? '—'}%${s.stealth ? `, quiet build ${s.stealth.share}%` : ''}`}</title>
                 <circle cx={x} cy={y} r={r} fill={PHASE_COLOR[s.phase] || '#9ca3af'} fillOpacity="0.55" stroke={s.early ? '#a78bfa' : on ? '#ffffff' : PHASE_COLOR[s.phase]} strokeWidth={s.early ? 3.5 : on ? 2.5 : 1.2} />
                 <text x={pick.tx} y={pick.ty} textAnchor={pick.a as 'start' | 'end' | 'middle'} fontSize="11.5" fontWeight="600" fill="#e5e7eb" stroke="#07070e" strokeWidth="3" paintOrder="stroke">{s.sector}</text>

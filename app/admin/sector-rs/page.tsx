@@ -1,0 +1,232 @@
+'use client'
+// Dec 5 2026 EXPERIMENT. Admin-only rebuild of the sector view: relative strength + participation + momentum on
+// PRICE, OI as a supporting column, plus market breadth. Not linked from the navbar. If it proves useful it
+// replaces /sector-strength. To discard: delete this file, services/sector_rs.py and the /admin/sector-rs route.
+import Navbar from '@/components/Navbar'
+import { Fragment, useEffect, useState, useCallback } from 'react'
+import { supabase } from '@/lib/supabase'
+
+const API = 'https://api.greeknova.com'
+const ADMIN_EMAIL = 'megha.jethmalani@gmail.com'
+
+interface StockRow { symbol: string; ret5: number | null; ret20: number; rel20: number; above20: boolean | null; oi_state: string | null }
+interface Sec {
+  sector: string; stocks: number; low_confidence: boolean
+  ret5: number | null; ret20: number; ret60: number | null
+  rs5: number | null; rs20: number; rs60: number | null; momentum: number | null; phase: string
+  participation: number | null; oi_counts: Record<string, number>; stock_rows: StockRow[]; rank20?: number
+}
+interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null }
+interface Data {
+  as_of: string; history_days: number; note: string; error?: string
+  market: { ret5: number | null; ret20: number | null; ret60: number | null }
+  breadth: { adv: number; dec: number; pct_above20: number | null; percentile: number | null; zone: string | null; history_days: number; series: Pt[] }
+  sectors: Sec[]
+}
+
+const PHASE_STYLE: Record<string, string> = {
+  Leading: 'text-emerald-300 border-emerald-700 bg-emerald-950/40',
+  Improving: 'text-sky-300 border-sky-700 bg-sky-950/40',
+  Weakening: 'text-amber-300 border-amber-700 bg-amber-950/40',
+  Lagging: 'text-red-300 border-red-800 bg-red-950/40',
+}
+const PHASE_HELP: Record<string, string> = {
+  Leading: 'ahead of the market and still improving',
+  Improving: 'behind the market but turning up: the "next to turn" list',
+  Weakening: 'ahead of the market but fading',
+  Lagging: 'behind the market and still fading',
+}
+const STATE_NAME: Record<string, string> = { LB: 'Long buildup', SC: 'Short covering', SB: 'Short buildup', LU: 'Long unwinding', N: 'Neutral' }
+const sign = (n: number | null | undefined, d = 1) => (n == null ? '—' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`)
+const tone = (n: number | null | undefined) => (n == null ? 'text-gray-500' : n >= 0 ? 'text-emerald-400' : 'text-red-400')
+
+function Spark({ pts, color, h = 56 }: { pts: number[]; color: string; h?: number }) {
+  if (pts.length < 2) return null
+  const w = 300
+  const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1
+  const d = pts.map((v, i) => `${i === 0 ? 'M' : 'L'}${(i / (pts.length - 1)) * w},${h - ((v - lo) / span) * (h - 6) - 3}`).join(' ')
+  return <svg viewBox={`0 0 ${w} ${h}`} className="w-full" style={{ height: h }} preserveAspectRatio="none"><path d={d} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" /></svg>
+}
+
+function RsBar({ v }: { v: number }) {
+  const w = Math.min(100, Math.abs(v) * 5) / 2
+  return (
+    <div className="relative h-1.5 w-full bg-gray-800 rounded">
+      <div className="absolute top-0 bottom-0 left-1/2 w-px bg-gray-600" />
+      <div className={`absolute top-0 bottom-0 rounded ${v >= 0 ? 'bg-emerald-500' : 'bg-red-500'}`} style={v >= 0 ? { left: '50%', width: `${w}%` } : { right: '50%', width: `${w}%` }} />
+    </div>
+  )
+}
+
+export default function SectorRsPage() {
+  const [checking, setChecking] = useState(true)
+  const [authorized, setAuthorized] = useState(false)
+  const [data, setData] = useState<Data | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  const [selected, setSelected] = useState<string | null>(null)
+
+  const load = useCallback(async (refresh = false) => {
+    setLoading(true); setErr('')
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`${API}/admin/sector-rs${refresh ? '?refresh=1' : ''}`, {
+        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+      })
+      const j = await res.json()
+      if (!res.ok || j.error) setErr(j.error || 'Could not load')
+      else setData(j)
+    } catch {
+      setErr('Network error. Try again.')
+    }
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function check() {
+      const { data: { session } } = await supabase.auth.getSession()
+      const email = (session?.user?.email || '').toLowerCase().trim()
+      if (cancelled) return
+      setAuthorized(email === ADMIN_EMAIL)
+      setChecking(false)
+      if (email === ADMIN_EMAIL) load()
+    }
+    check()
+    const { data: listener } = supabase.auth.onAuthStateChange((_e, session) => {
+      const email = (session?.user?.email || '').toLowerCase().trim()
+      setAuthorized(email === ADMIN_EMAIL)
+      setChecking(false)
+      if (email === ADMIN_EMAIL) load()
+    })
+    return () => { cancelled = true; listener.subscription.unsubscribe() }
+  }, [load])
+
+  if (checking) return <div className="min-h-screen bg-[#07070e] text-white flex items-center justify-center"><p className="text-gray-500">Checking access…</p></div>
+  if (!authorized) return (
+    <div className="min-h-screen bg-[#07070e] text-white"><Navbar />
+      <div className="flex flex-col items-center justify-center py-32"><h2 className="text-xl font-bold text-gray-400 mb-2">Not authorized</h2><p className="text-sm text-gray-600">This page is restricted.</p></div>
+    </div>
+  )
+
+  const improving = data?.sectors.filter(s => s.phase === 'Improving' && !s.low_confidence) ?? []
+  const weakening = data?.sectors.filter(s => s.phase === 'Weakening' && !s.low_confidence) ?? []
+  const b = data?.breadth
+  const zoneStyle = b?.zone === 'Washed out' ? 'text-sky-300 border-sky-700 bg-sky-950/40' : b?.zone === 'Stretched' ? 'text-amber-300 border-amber-700 bg-amber-950/40' : 'text-gray-300 border-gray-700 bg-gray-800/40'
+
+  return (
+    <div className="min-h-screen bg-[#07070e] text-white">
+      <Navbar />
+      <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-8">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
+          <div>
+            <h1 className="text-xl font-black">Sector Rotation <span className="ml-2 text-[10px] font-bold uppercase tracking-wide border border-amber-700 text-amber-300 rounded px-1.5 py-0.5 align-middle">experiment · admin only</span></h1>
+            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price, with OI as a side check.</p>
+          </div>
+          <button onClick={() => load(true)} disabled={loading} className="text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:text-white disabled:opacity-50">{loading ? 'Loading…' : 'Refresh'}</button>
+        </div>
+
+        {err && <p className="text-red-400 text-sm my-4">{err}</p>}
+        {loading && !data && <p className="text-gray-500 text-sm my-6">Calculating… the first load can take 20 to 30 seconds.</p>}
+
+        {data && b && (
+          <>
+            <p className="text-xs text-gray-500 mb-4">As of {data.as_of} · {data.history_days} trading days of price history · typical F&amp;O stock: {sign(data.market.ret5)}% (5d), {sign(data.market.ret20)}% (20d), {sign(data.market.ret60)}% (60d)</p>
+
+            {/* Breadth */}
+            <div className="grid gap-3 md:grid-cols-3 mb-5">
+              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+                <p className="text-[10px] uppercase tracking-wide text-gray-500">Today</p>
+                <p className="text-2xl font-black mt-1"><span className="text-emerald-400">{b.adv}</span> <span className="text-gray-600 text-base">up</span> · <span className="text-red-400">{b.dec}</span> <span className="text-gray-600 text-base">down</span></p>
+                <p className="text-[11px] text-gray-500 mt-1">Stocks closing higher vs lower in the F&amp;O universe.</p>
+              </div>
+              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+                <p className="text-[10px] uppercase tracking-wide text-gray-500">Stocks above their 20-day average</p>
+                <div className="flex items-baseline gap-2 mt-1">
+                  <p className="text-2xl font-black">{b.pct_above20 != null ? `${b.pct_above20}%` : '—'}</p>
+                  {b.zone && <span className={`text-[10px] font-bold uppercase border rounded px-2 py-0.5 ${zoneStyle}`}>{b.zone}</span>}
+                </div>
+                <p className="text-[11px] text-gray-500 mt-1">{b.percentile != null ? `Higher than ${b.percentile}% of the last ${b.history_days} sessions.` : ''} Very low = washed out, very high = stretched. Versus the last few months only.</p>
+                <Spark pts={b.series.map(p => p.pct_above20 ?? 0)} color="#38bdf8" />
+              </div>
+              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+                <p className="text-[10px] uppercase tracking-wide text-gray-500">Cumulative breadth (up minus down, running total)</p>
+                <p className={`text-2xl font-black mt-1 ${tone(b.series[b.series.length - 1]?.cum)}`}>{sign(b.series[b.series.length - 1]?.cum, 0)}</p>
+                <p className="text-[11px] text-gray-500 mt-1">Falling while the index holds up = fewer stocks taking part.</p>
+                <Spark pts={b.series.map(p => p.cum)} color="#a78bfa" />
+              </div>
+            </div>
+
+            {/* Next to turn */}
+            <div className="grid gap-3 md:grid-cols-2 mb-5">
+              <div className="border border-sky-800/60 bg-sky-950/20 rounded-xl p-4">
+                <p className="text-xs font-bold text-sky-300 mb-1">Improving: behind the market but turning up</p>
+                <p className="text-sm text-gray-200">{improving.length ? improving.map(s => s.sector).join(' · ') : 'None right now'}</p>
+              </div>
+              <div className="border border-amber-800/60 bg-amber-950/20 rounded-xl p-4">
+                <p className="text-xs font-bold text-amber-300 mb-1">Weakening: ahead of the market but fading</p>
+                <p className="text-sm text-gray-200">{weakening.length ? weakening.map(s => s.sector).join(' · ') : 'None right now'}</p>
+              </div>
+            </div>
+
+            <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed">
+              <b className="text-gray-200">How to read:</b> <b className="text-gray-200">RS</b> is the sector&apos;s typical stock minus the typical F&amp;O stock over 20 days (above 0 = ahead of the market). <b className="text-gray-200">Momentum</b> is how that RS changed in the last 5 sessions. <b className="text-gray-200">Participation</b> is the share of the sector&apos;s stocks above their own 20-day average. A sector moving on few stocks is weak, however big its RS.
+              {' '}{Object.entries(PHASE_HELP).map(([k, v]) => <span key={k}><b className="text-gray-200">{k}</b> = {v}. </span>)}
+              Sectors with fewer than 5 stocks are shown last and are low confidence.
+            </div>
+
+            {/* Table */}
+            <div className="overflow-x-auto border border-gray-800 rounded-xl">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-[10px] uppercase tracking-wide text-gray-500 text-left border-b border-gray-800">
+                    <th className="px-3 py-2">Sector</th><th className="px-2 py-2 text-right">5d</th><th className="px-2 py-2 text-right">20d</th><th className="px-2 py-2 text-right">60d</th>
+                    <th className="px-3 py-2 w-36">RS (20d)</th><th className="px-2 py-2 text-right">Momentum</th><th className="px-2 py-2 text-right">Participation</th><th className="px-3 py-2">Phase</th><th className="px-3 py-2">OI mix (5d)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.sectors.map(s => (
+                    <Fragment key={s.sector}>
+                      <tr onClick={() => setSelected(selected === s.sector ? null : s.sector)} className={`border-b border-gray-800/60 cursor-pointer hover:bg-gray-900/60 ${s.low_confidence ? 'opacity-60' : ''}`}>
+                        <td className="px-3 py-2 font-bold">{s.sector} <span className="text-gray-500 font-normal">· {s.stocks}{s.low_confidence ? ' · few stocks' : ''}</span></td>
+                        <td className={`px-2 py-2 text-right ${tone(s.ret5)}`}>{sign(s.ret5)}%</td>
+                        <td className={`px-2 py-2 text-right ${tone(s.ret20)}`}>{sign(s.ret20)}%</td>
+                        <td className={`px-2 py-2 text-right ${tone(s.ret60)}`}>{sign(s.ret60)}%</td>
+                        <td className="px-3 py-2"><div className="flex items-center gap-2"><div className="flex-1"><RsBar v={s.rs20} /></div><span className={`w-10 text-right ${tone(s.rs20)}`}>{sign(s.rs20)}</span></div></td>
+                        <td className={`px-2 py-2 text-right ${tone(s.momentum)}`}>{s.momentum == null ? '—' : `${s.momentum > 0.3 ? '▲' : s.momentum < -0.3 ? '▼' : '►'} ${sign(s.momentum)}`}</td>
+                        <td className="px-2 py-2 text-right text-gray-300">{s.participation != null ? `${s.participation}%` : '—'}</td>
+                        <td className="px-3 py-2"><span className={`text-[10px] font-bold uppercase border rounded px-2 py-0.5 ${PHASE_STYLE[s.phase] || 'text-gray-400 border-gray-700'}`}>{s.phase}</span></td>
+                        <td className="px-3 py-2 text-[10px] text-gray-400 whitespace-nowrap"><span className="text-emerald-400">{s.oi_counts.LB} LB</span> · <span className="text-cyan-400">{s.oi_counts.SC} SC</span> · <span className="text-red-400">{s.oi_counts.SB} SB</span> · <span className="text-orange-400">{s.oi_counts.LU} LU</span></td>
+                      </tr>
+                      {selected === s.sector && (
+                        <tr className="border-b border-gray-800/60 bg-gray-950/60">
+                          <td colSpan={9} className="px-4 py-3">
+                            <p className="text-[11px] text-gray-500 mb-2">Stocks ranked by 20-day move versus the sector&apos;s typical stock. ● above 20-day average, ○ below.</p>
+                            <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
+                              {s.stock_rows.map(r => (
+                                <div key={r.symbol} className="flex items-center gap-2 text-[11px]">
+                                  <span className={r.above20 ? 'text-emerald-400' : 'text-gray-600'}>{r.above20 == null ? '·' : r.above20 ? '●' : '○'}</span>
+                                  <span className="w-24 font-bold truncate">{r.symbol}</span>
+                                  <span className={`w-14 text-right ${tone(r.ret20)}`}>{sign(r.ret20)}%</span>
+                                  <span className={`w-14 text-right ${tone(r.rel20)}`}>{sign(r.rel20)} rel</span>
+                                  <span className="text-gray-500 truncate">{r.oi_state ? STATE_NAME[r.oi_state] : ''}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-[11px] text-gray-500 mt-3">{data.note}</p>
+            <p className="text-[11px] text-gray-600 mt-3">Educational analytics only. Not investment advice. Experiment for internal testing.</p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

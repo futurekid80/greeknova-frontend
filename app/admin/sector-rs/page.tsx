@@ -14,7 +14,9 @@ interface Sec {
   sector: string; stocks: number; low_confidence: boolean
   ret5: number | null; ret20: number; ret60: number | null
   rs5: number | null; rs20: number; rs60: number | null; momentum: number | null; phase: string
-  participation: number | null; oi_counts: Record<string, number>; stock_rows: StockRow[]; rank20?: number
+  participation: number | null; early?: boolean
+  stealth?: { share: number; count: number; n: number; share_5d_ago: number | null; names: { symbol: string; oi: number; px: number }[] } | null
+  oi_counts: Record<string, number>; stock_rows: StockRow[]; rank20?: number
 }
 interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null }
 interface Data {
@@ -22,14 +24,16 @@ interface Data {
   market: { ret5: number | null; ret20: number | null; ret60: number | null }
   breadth: { adv: number; dec: number; pct_above20: number | null; percentile: number | null; zone: string | null; history_days: number; series: Pt[] }
   sectors: Sec[]
+  history_check?: { label: string; sector_days: number; n5: number; excess_5d_pct: number | null; beat_5d_pct: number | null; n10: number; excess_10d_pct: number | null; beat_10d_pct: number | null }[]
 }
 
-type SortKey = 'default' | 'sector' | 'ret5' | 'ret20' | 'ret60' | 'rs20' | 'momentum' | 'participation'
-const PHASES = ['All', 'Leading', 'Improving', 'Weakening', 'Lagging']
+type SortKey = 'default' | 'sector' | 'ret5' | 'ret20' | 'ret60' | 'rs20' | 'momentum' | 'participation' | 'stealth'
+const PHASES = ['All', 'Leading', 'Improving', 'Weakening', 'Lagging', 'Early build']
 const SORT_COLS: { key: SortKey; label: string; right?: boolean }[] = [
   { key: 'sector', label: 'Sector' }, { key: 'ret5', label: '5d', right: true }, { key: 'ret20', label: '20d', right: true },
   { key: 'ret60', label: '60d', right: true }, { key: 'rs20', label: 'RS (20d)' }, { key: 'momentum', label: 'Momentum', right: true },
   { key: 'participation', label: 'Participation', right: true },
+  { key: 'stealth', label: 'Quiet build', right: true },
 ]
 
 const PHASE_STYLE: Record<string, string> = {
@@ -122,12 +126,13 @@ export default function SectorRsPage() {
   )
 
   const visible = (data?.sectors ?? [])
-    .filter(s => (phaseFilter === 'All' || s.phase === phaseFilter) && !(hideSmall && s.low_confidence))
+    .filter(s => (phaseFilter === 'All' || (phaseFilter === 'Early build' ? !!s.early : s.phase === phaseFilter)) && !(hideSmall && s.low_confidence))
     .slice()
   if (sortKey !== 'default') {
     visible.sort((a, b) => {
       if (sortKey === 'sector') return sortDir * a.sector.localeCompare(b.sector)
-      const av = a[sortKey] as number | null, bv = b[sortKey] as number | null
+      const val = (x: Sec) => (sortKey === 'stealth' ? (x.stealth ? x.stealth.share : null) : (x[sortKey] as number | null))
+      const av = val(a), bv = val(b)
       if (av == null && bv == null) return 0
       if (av == null) return 1
       if (bv == null) return -1
@@ -139,6 +144,7 @@ export default function SectorRsPage() {
     else { setSortKey(k); setSortDir(k === 'sector' ? 1 : -1) }
   }
   const improving = data?.sectors.filter(s => s.phase === 'Improving' && !s.low_confidence) ?? []
+  const early = data?.sectors.filter(s => s.early) ?? []
   const weakening = data?.sectors.filter(s => s.phase === 'Weakening' && !s.low_confidence) ?? []
   const b = data?.breadth
   const zoneStyle = b?.zone === 'Washed out' ? 'text-sky-300 border-sky-700 bg-sky-950/40' : b?.zone === 'Stretched' ? 'text-amber-300 border-amber-700 bg-amber-950/40' : 'text-gray-300 border-gray-700 bg-gray-800/40'
@@ -187,10 +193,14 @@ export default function SectorRsPage() {
             </div>
 
             {/* Next to turn */}
-            <div className="grid gap-3 md:grid-cols-2 mb-5">
+            <div className="grid gap-3 md:grid-cols-3 mb-5">
               <div className="border border-sky-800/60 bg-sky-950/20 rounded-xl p-4">
                 <p className="text-xs font-bold text-sky-300 mb-1">Improving: behind the market but turning up</p>
                 <p className="text-sm text-gray-200">{improving.length ? improving.map(s => s.sector).join(' · ') : 'None right now'}</p>
+              </div>
+              <div className="border border-violet-800/60 bg-violet-950/20 rounded-xl p-4">
+                <p className="text-xs font-bold text-violet-300 mb-1">Early build: OI building quietly, price not yet ahead</p>
+                <p className="text-sm text-gray-200">{early.length ? early.map(s => s.sector).join(' · ') : 'None right now'}</p>
               </div>
               <div className="border border-amber-800/60 bg-amber-950/20 rounded-xl p-4">
                 <p className="text-xs font-bold text-amber-300 mb-1">Weakening: ahead of the market but fading</p>
@@ -207,7 +217,7 @@ export default function SectorRsPage() {
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-2 mb-3">
               {PHASES.map(p => {
-                const n = p === 'All' ? data.sectors.length : data.sectors.filter(x => x.phase === p).length
+                const n = p === 'All' ? data.sectors.length : p === 'Early build' ? data.sectors.filter(x => x.early).length : data.sectors.filter(x => x.phase === p).length
                 const on = phaseFilter === p
                 return (
                   <button key={p} onClick={() => setPhaseFilter(p)}
@@ -247,12 +257,22 @@ export default function SectorRsPage() {
                         <td className="px-3 py-2"><div className="flex items-center gap-2"><div className="flex-1"><RsBar v={s.rs20} /></div><span className={`w-10 text-right ${tone(s.rs20)}`}>{sign(s.rs20)}</span></div></td>
                         <td className={`px-2 py-2 text-right ${tone(s.momentum)}`}>{s.momentum == null ? '—' : `${s.momentum > 0.3 ? '▲' : s.momentum < -0.3 ? '▼' : '►'} ${sign(s.momentum)}`}</td>
                         <td className="px-2 py-2 text-right text-gray-300">{s.participation != null ? `${s.participation}%` : '—'}</td>
+                        <td className="px-2 py-2 text-right whitespace-nowrap">
+                          {s.stealth ? (
+                            <span className={s.early ? 'text-violet-300 font-bold' : 'text-gray-300'} title={s.stealth.share_5d_ago != null ? `5 sessions ago: ${s.stealth.share_5d_ago}%` : ''}>
+                              {s.stealth.share}% <span className="text-gray-500 font-normal">({s.stealth.count}/{s.stealth.n})</span>{s.early ? ' ●' : ''}
+                            </span>
+                          ) : <span className="text-gray-600">—</span>}
+                        </td>
                         <td className="px-3 py-2"><span className={`text-[10px] font-bold uppercase border rounded px-2 py-0.5 ${PHASE_STYLE[s.phase] || 'text-gray-400 border-gray-700'}`}>{s.phase}</span></td>
                         <td className="px-3 py-2 text-[10px] text-gray-400 whitespace-nowrap"><span className="text-emerald-400">{s.oi_counts.LB} LB</span> · <span className="text-cyan-400">{s.oi_counts.SC} SC</span> · <span className="text-red-400">{s.oi_counts.SB} SB</span> · <span className="text-orange-400">{s.oi_counts.LU} LU</span></td>
                       </tr>
                       {selected === s.sector && (
                         <tr className="border-b border-gray-800/60 bg-gray-950/60">
-                          <td colSpan={9} className="px-4 py-3">
+                          <td colSpan={10} className="px-4 py-3">
+                            {s.stealth && s.stealth.names.length > 0 && (
+                              <p className="text-[11px] text-violet-300 mb-2">Quiet build-up now: {s.stealth.names.map(x => `${x.symbol} (OI ${sign(x.oi, 0)}%, price ${sign(x.px, 1)}%)`).join(' · ')}</p>
+                            )}
                             <p className="text-[11px] text-gray-500 mb-2">Stocks ranked by 20-day move versus the sector&apos;s typical stock. ● above 20-day average, ○ below.</p>
                             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
                               {s.stock_rows.map(r => (
@@ -274,6 +294,34 @@ export default function SectorRsPage() {
               </table>
               {visible.length === 0 && <p className="text-sm text-gray-500 px-4 py-6">No sectors match this filter right now.</p>}
             </div>
+
+            {data.history_check && data.history_check.length > 0 && (
+              <div className="mt-6">
+                <h2 className="text-sm font-bold mb-1">History check: does "early build" show up before sectors do better? (for you only)</h2>
+                <p className="text-[11px] text-gray-500 mb-2">For every past day and sector with 5 or more stocks: what the sector did over the next 5 and 10 sessions versus the average F&amp;O stock. Early build = 30% or more of the sector&apos;s stocks in quiet build-up while its 20-day RS is 1.0 or below. About 64 days of OI history, overlapping windows, so indicative only. If early build does not beat the rest here, we drop the idea.</p>
+                <div className="overflow-x-auto border border-gray-800 rounded-xl">
+                  <table className="w-full text-xs">
+                    <thead><tr className="text-[10px] uppercase tracking-wide text-gray-500 text-left border-b border-gray-800">
+                      <th className="px-3 py-2">State</th><th className="px-2 py-2 text-right">Sector-days</th>
+                      <th className="px-2 py-2 text-right">Next 5d vs market</th><th className="px-2 py-2 text-right">Beat market</th>
+                      <th className="px-2 py-2 text-right">Next 10d vs market</th><th className="px-2 py-2 text-right">Beat market</th>
+                    </tr></thead>
+                    <tbody>
+                      {data.history_check.map(h => (
+                        <tr key={h.label} className="border-b border-gray-800/60">
+                          <td className="px-3 py-2">{h.label}</td>
+                          <td className="px-2 py-2 text-right text-gray-300">{h.sector_days}</td>
+                          <td className={`px-2 py-2 text-right ${tone(h.excess_5d_pct)}`}>{sign(h.excess_5d_pct, 2)}% <span className="text-gray-600">({h.n5})</span></td>
+                          <td className="px-2 py-2 text-right text-gray-300">{h.beat_5d_pct != null ? `${h.beat_5d_pct}%` : '—'}</td>
+                          <td className={`px-2 py-2 text-right ${tone(h.excess_10d_pct)}`}>{sign(h.excess_10d_pct, 2)}% <span className="text-gray-600">({h.n10})</span></td>
+                          <td className="px-2 py-2 text-right text-gray-300">{h.beat_10d_pct != null ? `${h.beat_10d_pct}%` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <p className="text-[11px] text-gray-500 mt-3">{data.note}</p>
             <p className="text-[11px] text-gray-600 mt-3">Educational analytics only. Not investment advice. Experiment for internal testing.</p>

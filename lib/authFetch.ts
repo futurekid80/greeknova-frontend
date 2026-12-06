@@ -11,6 +11,29 @@ declare global {
   }
 }
 
+// Dec 6 2026: a short note of WHY this browser signed out, kept in this browser only (nothing is sent anywhere).
+// A sign-out on 6 Dec came one second after two tabs refreshed at the same moment, and the logs could not say
+// which part of the app asked for it. To read it: open the browser console and run
+//   JSON.parse(localStorage.getItem('gn_signout_log') || '[]')
+// Each line has the time, the reason, the page, and a short id for the tab that wrote it.
+const TAB_ID = Math.random().toString(36).slice(2, 6)
+export function noteSignOut(reason: string) {
+  try {
+    const raw = localStorage.getItem('gn_signout_log')
+    const list: any[] = raw ? JSON.parse(raw) : []
+    list.push({
+      t: new Date().toISOString(),
+      reason,
+      page: window.location.pathname,
+      tab: TAB_ID,
+      visible: document.visibilityState,
+      navType: (performance.getEntriesByType('navigation')[0] as any)?.type || '',
+    })
+    localStorage.setItem('gn_signout_log', JSON.stringify(list.slice(-20)))
+  } catch (e) {
+    // never let the note break a sign-out
+  }
+}
 
 // If the API ever answers "sign in required" / "no access", show one small
 // banner instead of letting pages silently go blank.
@@ -76,6 +99,7 @@ function showExpiredCard(code: string) {
     so.style.cssText =
       'display:block;margin:16px auto 0;background:none;border:0;color:#8b8b9d;font-size:12px;cursor:pointer;text-decoration:underline;'
     so.onclick = () => {
+      noteSignOut('expired_card_sign_out_button')
       supabase.auth.signOut().finally(() => { window.location.href = '/login' })
     }
     card.appendChild(h); card.appendChild(t); card.appendChild(a); card.appendChild(so)
@@ -181,6 +205,7 @@ function forceReLoginForStaleKite() {
     sessionStorage.setItem('gn_login_return_to', window.location.pathname + window.location.search)
   } catch {}
   clearCachedMarketData()
+  noteSignOut('kite_session_stale')
   // Dec 4 2026: was a global sign-out, which also killed a fresh login made a moment earlier on
   // another tab or device. The API itself already blocks data while the Zerodha login is stale,
   // so signing out this browser only is enough.
@@ -216,6 +241,7 @@ async function recoverFromDeadSession() {
     const back = window.location.pathname + window.location.search
     try { sessionStorage.setItem('gn_login_return_to', back) } catch {}
     clearCachedMarketData()
+    noteSignOut('dead_session_after_failed_refresh')
     try { await supabase.auth.signOut({ scope: 'local' }) } catch (e) {}
     window.location.href = '/login?error=session_expired&returnTo=' + encodeURIComponent(back)
   } finally {
@@ -250,6 +276,14 @@ async function watchAccess(p: Promise<Response>, gated: boolean, usedToken?: str
 
 if (typeof window !== 'undefined' && !window.__gnAuthFetchInstalled) {
   window.__gnAuthFetchInstalled = true
+  try {
+    // Every tab records the sign-out it SEES; the tab that caused it also writes its own reason above.
+    supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') noteSignOut('saw_signed_out_event')
+    })
+  } catch (e) {
+    // ignore
+  }
   const originalFetch = window.fetch.bind(window)
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

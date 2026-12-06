@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { ChevronDown, MessageSquare, X, Bell, LogOut, User } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import { supabase, getSessionCached, withTimeout } from '@/lib/supabase'
-import { clearCachedMarketData } from '@/lib/authFetch'
+import { clearCachedMarketData, noteSignOut } from '@/lib/authFetch'
 import VixGauge from '@/components/VixGauge'
 import TrialCountdown from '@/components/TrialCountdown'
 import TrialWhatsAppCard from '@/components/TrialWhatsAppCard'
@@ -443,6 +443,7 @@ function UserMenu({ classicNav, onToggleClassicNav }: { classicNav: boolean, onT
     // for a moment before its own auth check catches up. A full navigation
     // to /login never mounts a data page at all.
     clearCachedMarketData()
+    noteSignOut('navbar_sign_out_button')
     await supabase.auth.signOut()
     setEmail('')
     setOpen(false)

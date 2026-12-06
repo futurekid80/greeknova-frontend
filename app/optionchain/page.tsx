@@ -10,7 +10,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, R
 const API = 'https://api.greeknova.com'
 const INDICES = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']
 
-interface Greeks { ltp: number; iv: number | null; oi: number; volume: number; delta?: number; gamma?: number; theta?: number; vega?: number }
+interface Greeks { ltp: number; iv: number | null; no_trade?: boolean; oi: number; volume: number; delta?: number; gamma?: number; theta?: number; vega?: number }
 interface ChainRow { strike: number; is_atm: boolean; ce: Greeks; pe: Greeks }
 interface ChainData { symbol: string; spot: number; expiry: string; days_left: number; expiries: string[]; timestamp: string; chain: ChainRow[] }
 
@@ -178,7 +178,9 @@ export default function OptionChain() {
   // genuinely pricing right now.
   const MIN_OI = 500
   const MIN_VOL = 1
-  const isLiquid = (g: Greeks) => (g.oi ?? 0) >= MIN_OI || (g.volume ?? 0) >= MIN_VOL
+  // Dec 6 2026 (member Roomy): a strike that has not traded today shows an old price, so its IV is a false jump.
+  // Must have traded today (the backend now also sends no IV for such a strike); OI alone is not enough.
+  const isLiquid = (g: Greeks) => !g.no_trade && (g.volume ?? 0) >= MIN_VOL && ((g.oi ?? 0) >= MIN_OI || (g.volume ?? 0) >= MIN_VOL)
   const skewData = (data?.chain ?? [])
     .map(r => ({
       strike: r.strike,
@@ -678,8 +680,8 @@ export default function OptionChain() {
                     </td>
                     <td className="py-2 px-2 text-right font-medium" style={{ color: deltaColor(row.ce.delta) }}>{fmt(row.ce.delta, 3)}</td>
                     <td className="py-2 px-2 text-right font-medium" style={{ color: thetaColor(row.ce.theta, maxAbsTheta) }}>{fmt(row.ce.theta)}</td>
-                    <td className={`py-2 px-3 text-right font-bold border-r border-gray-800 ${row.is_atm ? 'text-amber-300' : 'text-red-400'}`}>
-                      {fmt(row.ce.ltp)}
+                    <td className={`py-2 px-3 text-right font-bold border-r border-gray-800 ${row.ce.no_trade ? 'text-gray-600' : row.is_atm ? 'text-amber-300' : 'text-red-400'}`} title={row.ce.no_trade ? 'No trade today: this price is from an earlier session' : undefined}>
+                      {fmt(row.ce.ltp)}{row.ce.no_trade && '*'}
                     </td>
                     {/* Strike */}
                     <td className={`py-2 px-4 text-center font-black ${row.is_atm ? 'text-amber-400 text-sm' : 'text-gray-300'} ${(isCallWall || isPutWall) ? 'bg-stone-500/10' : ''}`}>
@@ -692,8 +694,8 @@ export default function OptionChain() {
                       {isPutWall && <span className="block text-[9px] text-stone-300 font-bold" title="Biggest PE OI on the chain — acts as support">🧱 Put Wall</span>}
                     </td>
                     {/* PE side */}
-                    <td className={`py-2 px-3 text-left font-bold border-l border-gray-800 ${row.is_atm ? 'text-amber-300' : 'text-emerald-400'}`}>
-                      {fmt(row.pe.ltp)}
+                    <td className={`py-2 px-3 text-left font-bold border-l border-gray-800 ${row.pe.no_trade ? 'text-gray-600' : row.is_atm ? 'text-amber-300' : 'text-emerald-400'}`} title={row.pe.no_trade ? 'No trade today: this price is from an earlier session' : undefined}>
+                      {fmt(row.pe.ltp)}{row.pe.no_trade && '*'}
                     </td>
                     <td className="py-2 px-2 text-left font-medium" style={{ color: thetaColor(row.pe.theta, maxAbsTheta) }}>{fmt(row.pe.theta)}</td>
                     <td className="py-2 px-2 text-left font-medium" style={{ color: deltaColor(row.pe.delta) }}>{fmt(row.pe.delta, 3)}</td>
@@ -723,6 +725,7 @@ export default function OptionChain() {
           <span><span className="text-fuchsia-400">⚡ IV spike</span> — well above neighboring strikes right now</span>
           <span><span className="text-cyan-400">📈 Vol spike</span> — well above neighboring strikes right now</span>
           <span><span className="text-orange-400">🔥 Writer Watch</span> — IV + volume both spiking, same strike</span>
+          <span><span className="text-gray-500">* grey price</span> — no trade in this strike today, so the price is from an earlier session and IV is not shown</span>
           <span><span className="text-stone-300">🧱 Call/Put Wall</span> — biggest OI on that side; spot between the walls is the safer zone to write</span>
           <span><span className="text-emerald-300">Long/Short Buildup</span> — OI rose with the spike = fresh positioning, worth a look</span>
           <span><span className="text-gray-400">Short Covering/Long Unwinding/Flat OI</span> — OI flat or fell = existing positions repricing or closing, not fresh money</span>

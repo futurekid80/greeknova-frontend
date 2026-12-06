@@ -7,12 +7,19 @@ import StealthDashboard, { liveGreeksKey } from '@/components/StealthDashboard'
 import { labelUnclear, neighbourUnclearKeys, hitKey } from '@/lib/stealthLabel'
 import { buyerShortlist } from '@/lib/stealthShortlist'
 import { useAdxDirections, adxFire, fireTitle } from '@/lib/adxFire'
+import { SECTOR_NAMES, sectorOf } from '@/lib/sectors'
 
 const API = 'https://api.greeknova.com'
 
 // Same canonical index list used across Jungle/OI Profile/PCR/Strike History etc.
 const INDICES = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']
 const PAGE_SIZE = 20
+
+// Dec 6 2026 (member ask, Pawan): see one group's option activity together instead of checking each stock.
+// Uses the same sector list as OI Buildup / Positional, plus a "Banks" group (private + PSU banks and BANKNIFTY),
+// because BFSI also holds insurers, NBFCs and brokers.
+const BANKS_GROUP = new Set(['AXISBANK', 'AUBANK', 'BANDHANBNK', 'BANKBARODA', 'BANKINDIA', 'CANBK', 'FEDERALBNK', 'HDFCBANK', 'ICICIBANK', 'IDFCFIRSTB', 'INDIANB', 'INDUSINDBK', 'KOTAKBANK', 'MAHABANK', 'PNB', 'RBLBANK', 'SBIN', 'UNIONBANK', 'YESBANK', 'BANKNIFTY'])
+const SECTOR_CHOICES = ['Banks', ...SECTOR_NAMES]
 
 interface StealthHit {
   symbol: string
@@ -183,6 +190,7 @@ export default function StrikeStealthBuildup() {
   // `hits` array, no extra round-trip to the backend.
   const adxDirs = useAdxDirections()
   const [instrumentFilter, setInstrumentFilter] = useState<'all' | 'index' | 'stocks'>('all')
+  const [sectorFilter, setSectorFilter] = useState<string>('all') // Dec 6 2026: one-sector view
   const [optionTypeFilter, setOptionTypeFilter] = useState<'all' | 'CE' | 'PE'>('all')
   const [expiryFilter, setExpiryFilter] = useState<'all' | string>('all')
   const [search, setSearch] = useState('')
@@ -375,16 +383,18 @@ export default function StrikeStealthBuildup() {
   }, [load, zone, timeWindow, view])
   useEffect(() => {
     setShowAll(false)
-  }, [tierFilter, confluenceOnly, instrumentFilter, optionTypeFilter, expiryFilter, search, zone, timeWindow, view, writingFilter, freshFilter, showEarlier])
+  }, [tierFilter, confluenceOnly, instrumentFilter, sectorFilter, optionTypeFilter, expiryFilter, search, zone, timeWindow, view, writingFilter, freshFilter, showEarlier])
 
   const rawHits = data?.hits || []
   const bestOn = bestOfDay && view === 'saved' && timeWindow === 'eod'
   const earlierHidden = view === 'saved' && timeWindow === 'eod' && !showEarlier && freshFilter === 'all'
   const freshOk = (h: { freshness?: string }) => view !== 'saved' ? true : freshFilter !== 'all' ? h.freshness === freshFilter : !(earlierHidden && h.freshness === 'Seen Earlier Today')
   const earlierCount = view === 'saved' && timeWindow === 'eod' ? rawHits.filter(h => h.freshness === 'Seen Earlier Today').length : 0
-  const allHits = bestOn
+  const sectorOk = (sym: string) => sectorFilter === 'all' || (sectorFilter === 'Banks' ? BANKS_GROUP.has(sym) : sectorOf(sym) === sectorFilter)
+  const allHitsBase = bestOn
     ? rawHits.filter(h => (((h as any).best_tier || h.tier) === 'ELITE' || ((h as any).best_tier || h.tier) === 'STRONG') && (h.new_oi - h.old_oi) * h.new_premium >= 2500000)
     : rawHits
+  const allHits = sectorFilter === 'all' ? allHitsBase : allHitsBase.filter(h => sectorOk(h.symbol))
   const expiryOptions = Array.from(new Set(allHits.map(h => h.expiry).filter((e): e is string => !!e))).sort()
 
   const filteredHits = allHits
@@ -514,6 +524,11 @@ export default function StrikeStealthBuildup() {
                     instrumentFilter === v ? 'bg-cyan-950/60 text-cyan-400 border-cyan-700' : 'bg-gray-800/40 text-gray-500 border-gray-700 hover:text-white'
                   }`}>{label}</button>
               ))}
+              <select value={sectorFilter} onChange={e => setSectorFilter(e.target.value)} aria-label="Sector"
+                className="bg-gray-800/40 border border-gray-700 text-gray-300 text-xs font-bold rounded-lg px-3 py-1.5 focus:outline-none focus:border-cyan-700">
+                <option value="all">All sectors</option>
+                {SECTOR_CHOICES.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
               {!prev && <button onClick={() => setShortlist(v => !v)}
                 title="Only the clearest, largest positions that are still active, with the strongest strike per stock and side. Works best on the live scan and the latest saved scan."
                 className={`ml-2 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${
@@ -740,6 +755,11 @@ export default function StrikeStealthBuildup() {
               </button>
             ))}
           </div>
+          <select value={sectorFilter} onChange={e => setSectorFilter(e.target.value)} aria-label="Sector"
+            className="bg-gray-800/40 border border-gray-700 text-gray-300 text-xs font-bold rounded-lg px-3 py-1.5 focus:outline-none focus:border-cyan-700">
+            <option value="all">All sectors</option>
+            {SECTOR_CHOICES.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
           {expiryOptions.length > 1 && (
             <select value={expiryFilter} onChange={e => setExpiryFilter(e.target.value)}
               className="bg-gray-800/40 border border-gray-700 text-gray-300 text-xs font-bold rounded-lg px-3 py-1.5 ml-1 focus:outline-none focus:border-cyan-700">
@@ -766,7 +786,7 @@ export default function StrikeStealthBuildup() {
         {!loading && filteredHits.length === 0 && !data?.error && (
           <p className="text-gray-500 text-sm">
             {allHits.length === 0
-              ? (view === 'saved' ? (rawHits.length > 0 ? 'No hits match the current filters — loosen a filter or turn off “Best of the day”.' : 'Nothing saved yet — the background scan starts saving hits at the next market open (9:15 IST on a trading day). Use Live scan to see current hits.') : 'No stealth buildup hits in this snapshot window.')
+              ? (sectorFilter !== 'all' && rawHits.length > 0 ? `No hits in ${sectorFilter} right now. Pick All sectors to see everything.` : view === 'saved' ? (rawHits.length > 0 ? 'No hits match the current filters — loosen a filter or turn off “Best of the day”.' : 'Nothing saved yet — the background scan starts saving hits at the next market open (9:15 IST on a trading day). Use Live scan to see current hits.') : 'No stealth buildup hits in this snapshot window.')
               : 'No hits match the current filters — try widening them.'}
           </p>
         )}

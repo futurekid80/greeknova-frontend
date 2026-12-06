@@ -380,4 +380,33 @@ if (typeof window !== 'undefined') {
   setInterval(pushTokenToWorker, 4 * 60 * 1000)
 }
 
+// Dec 6 2026: a tab left open for days keeps running the OLD app code after a new version goes live,
+// and old code was a suspect in the surprise sign-outs. When a tab wakes up (or every 10 minutes while
+// visible) it asks /build-id which version is live and, if it is newer than this tab's own, reloads once.
+// Skipped on login / Zerodha-return pages so nobody loses a half-finished login, and never more than
+// one reload a minute so it can never loop. Does nothing on a local build (no build id).
+const MY_BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID || ''
+async function reloadIfNewVersionLive() {
+  try {
+    if (!MY_BUILD_ID || document.visibilityState !== 'visible') return
+    if (/^\/(login|auth|connect-kite|kite-connect)/.test(window.location.pathname)) return
+    const last = Number(sessionStorage.getItem('gn_build_reload_at') || '0')
+    if (Date.now() - last < 60000) return
+    const res = await window.fetch('/build-id', { cache: 'no-store' })
+    if (!res.ok) return
+    const j = await res.json()
+    if (j && j.id && j.id !== MY_BUILD_ID) {
+      sessionStorage.setItem('gn_build_reload_at', String(Date.now()))
+      window.location.reload()
+    }
+  } catch (e) {
+    // never let the version check break a page
+  }
+}
+if (typeof window !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { reloadIfNewVersionLive() })
+  setInterval(reloadIfNewVersionLive, 10 * 60 * 1000)
+  setTimeout(reloadIfNewVersionLive, 5000)
+}
+
 export {}

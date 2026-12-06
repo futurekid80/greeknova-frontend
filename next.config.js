@@ -11,6 +11,8 @@
 const OLD_HOST = 'greeknova-frontend.vercel.app'
 
 const nextConfig = {
+  // Dec 6 2026: the build's own id (the git commit Vercel built), so an old open tab can tell a newer version is live.
+  env: { NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || '' },
   async redirects() {
     return [
       {

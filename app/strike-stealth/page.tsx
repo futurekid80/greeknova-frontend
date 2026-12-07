@@ -430,7 +430,7 @@ export default function StrikeStealthBuildup() {
   // Dec 7 2026 (preview ?v=sectors): where the money is, by sector. Added OI valued as if held in the stock
   // (the same "Size" rupee figure as the Greeks notes), summed per sector and split into the four kinds.
   // Stocks only (index sizes are not shown), unclear labels left out, banks counted as "Banks".
-  type SecRow = { name: string; total: number; pw: number; cw: number; pb: number; cb: number }
+  type SecRow = { name: string; total: number; pw: number; cw: number; pb: number; cb: number; syms: Record<string, number> }
   const sectorRows: SecRow[] = (() => {
     if (!sectorStrip) return []
     const m = new Map<string, SecRow>()
@@ -443,8 +443,9 @@ export default function StrikeStealthBuildup() {
       if (v == null || v <= 0) continue
       const name = BANKS_GROUP.has(h.symbol) ? 'Banks' : (sectorOf(h.symbol) === 'BFSI' ? 'BFSI (non-bank)' : sectorOf(h.symbol))
       if (!name) continue
-      const r = m.get(name) ?? { name, total: 0, pw: 0, cw: 0, pb: 0, cb: 0 }
+      const r = m.get(name) ?? { name, total: 0, pw: 0, cw: 0, pb: 0, cb: 0, syms: {} }
       r.total += v
+      r.syms[h.symbol] = (r.syms[h.symbol] || 0) + v
       if (h.activity === 'WRITING') { if (h.option_type === 'PE') r.pw += v; else r.cw += v }
       else { if (h.option_type === 'CE') r.cb += v; else r.pb += v }
       m.set(name, r)
@@ -677,11 +678,17 @@ export default function StrikeStealthBuildup() {
                 kinds.sort((a, b) => b[1] - a[1])
                 const share = r.total > 0 ? kinds[0][1] / r.total : 0
                 const lead = share >= 0.5 ? `mostly ${kinds[0][0]} (${Math.round(share * 100)}%)` : `mixed, led by ${kinds[0][0]}`
+                const symList = Object.entries(r.syms).sort((a, b) => b[1] - a[1])
+                const topShare = r.total > 0 ? symList[0][1] / r.total : 0
+                const spread = symList.length === 1
+                  ? `1 stock (${symList[0][0]})`
+                  : `${symList.length} stocks · biggest ${symList[0][0]} (${Math.round(topShare * 100)}%)`
                 return (
                   <button key={r.name} onClick={() => setSectorFilter(r.name === 'BFSI (non-bank)' ? 'BFSI' : r.name)}
                     className="text-left rounded-lg border border-gray-800 bg-gray-950/40 px-3 py-2 hover:border-cyan-700/60">
                     <p className="text-sm font-bold text-white">{r.name} <span className="text-amber-300 font-semibold">· {secRs(r.total)}</span></p>
                     <p className="text-[11px] text-gray-400 mt-0.5">{lead}</p>
+                    <p className="text-[11px] text-gray-500">{spread}</p>
                   </button>
                 )
               })}

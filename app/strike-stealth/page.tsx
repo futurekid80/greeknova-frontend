@@ -237,6 +237,7 @@ export default function StrikeStealthBuildup() {
   // whether the stock's IV is cheap or rich for itself, and the move a buyer needs. Preview only; nothing else changes.
   const [greeksOn, setGreeksOn] = useState(false)
   const [gk, setGk] = useState<Record<string, any>>({})
+  const [sectorStrip, setSectorStrip] = useState(false) // Dec 7 2026 PREVIEW (?v=sectors): where the money is, by sector
   const [prev, setPrev] = useState(false) // Nov 7 2026 PREVIEW (?v=simple): simpler top-of-page layout, for Manish's review only
   useEffect(() => {
     try {
@@ -245,6 +246,7 @@ export default function StrikeStealthBuildup() {
       else if (vq === 'nb') { setNbMode(true); setSimple(true); setView('saved'); setTimeWindow('eod') }
       else if (vq === 'simple') { setPrev(true); setShortlist(true); setSimple(true); setView('saved'); setTimeWindow('eod') }
       else if (vq === 'greeks') { setGreeksOn(true); setSimple(true); setView('saved'); setTimeWindow('eod') }
+      else if (vq === 'sectors') { setSectorStrip(true); setSimple(true); setView('saved'); setTimeWindow('eod') }
       else if (vq === 'old') setSimple(false)
       else { setSimple(true); setView('saved'); setTimeWindow('eod') }
     } catch {}
@@ -332,7 +334,7 @@ export default function StrikeStealthBuildup() {
   // Saved lists: matched by the saved event_key. Live: the hits on screen are sent to the server, which returns notes keyed by contract.
   const liveHitsSig = view === 'live' ? ((data as any)?.hits || []).map((h: any) => liveGreeksKey(h)).join(',') : ''
   useEffect(() => {
-    if (!greeksOn) { setGk({}); return }
+    if (!greeksOn && !sectorStrip) { setGk({}); return }
     let live = true
     if (view === 'saved') {
       if (!savedDate) { setGk({}); return }
@@ -350,7 +352,7 @@ export default function StrikeStealthBuildup() {
     }
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [greeksOn, view, timeWindow, savedDate, liveHitsSig])
+  }, [greeksOn, sectorStrip, view, timeWindow, savedDate, liveHitsSig])
 
   // Auto-refresh every 60s while the market is open and the tab is visible.
   // Nov 14 2026: a 15-second check compares against the real clock instead of trusting one 60s timer
@@ -424,6 +426,32 @@ export default function StrikeStealthBuildup() {
   const lastSeenMax = rawHits.reduce((m, h) => (h.last_seen && h.last_seen > m ? h.last_seen : m), '')
   const lastSeenTxt = lastSeenMax ? new Date(lastSeenMax).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : ''
   const simpleStatus = `${view === 'saved' ? `Latest scan${lastSeenTxt ? ` ${lastSeenTxt} IST` : ''} · ` : ''}${shownForStatus.length} ${shortlist ? `on your shortlist (from ${allHits.filter(h => freshOk(h)).length} scanned${mixedOut > 0 ? `, ${mixedOut} left out for mixed signals` : ''})` : bestOn ? 'strong hits' : 'hits'} across ${new Set(shownForStatus.map(h => h.symbol)).size} symbols${bestOn && !shortlist ? ' (Elite/Strong, ₹25 lakh+ added)' : ''}`
+
+  // Dec 7 2026 (preview ?v=sectors): where the money is, by sector. Added OI valued as if held in the stock
+  // (the same "Size" rupee figure as the Greeks notes), summed per sector and split into the four kinds.
+  // Stocks only (index sizes are not shown), unclear labels left out, banks counted as "Banks".
+  type SecRow = { name: string; total: number; pw: number; cw: number; pb: number; cb: number }
+  const sectorRows: SecRow[] = (() => {
+    if (!sectorStrip) return []
+    const m = new Map<string, SecRow>()
+    for (const h of allHitsBase) {
+      if (INDICES.includes(h.symbol) || !freshOk(h)) continue
+      if (h.activity !== 'BUYING' && h.activity !== 'WRITING') continue
+      if (labelUnclear(h.activity, h.premium_pct)) continue
+      const g = gk[(h as any).event_key] ?? gk[liveGreeksKey(h)]
+      const v = g?.size_rs
+      if (v == null || v <= 0) continue
+      const name = BANKS_GROUP.has(h.symbol) ? 'Banks' : (sectorOf(h.symbol) === 'BFSI' ? 'BFSI (non-bank)' : sectorOf(h.symbol))
+      if (!name) continue
+      const r = m.get(name) ?? { name, total: 0, pw: 0, cw: 0, pb: 0, cb: 0 }
+      r.total += v
+      if (h.activity === 'WRITING') { if (h.option_type === 'PE') r.pw += v; else r.cw += v }
+      else { if (h.option_type === 'CE') r.cb += v; else r.pb += v }
+      m.set(name, r)
+    }
+    return Array.from(m.values()).sort((a, b) => b.total - a.total).slice(0, 6)
+  })()
+  const secRs = (n: number) => n >= 10000000 ? `₹${(n / 10000000).toFixed(1)} Cr` : `₹${(n / 100000).toFixed(1)} L`
 
   // (Oct 31 2026): per-symbol Bias. Bullish signs = Call Buying + Put Writing;
   // bearish signs = Put Buying + Call Writing ("Quiet" hits are ignored).
@@ -635,6 +663,30 @@ export default function StrikeStealthBuildup() {
           </div>
         )}
           </>
+        )}
+
+        {sectorStrip && sectorRows.length > 0 && (
+          <div className="mb-5 p-4 rounded-xl border border-gray-800 bg-gray-900/30">
+            <p className="text-xs font-bold text-gray-300 mb-1">🏭 Sector activity · where the money is</p>
+            <p className="text-[11px] text-gray-500 mb-3">
+              Added open interest by sector, valued as if held in the stock, top sectors only (stocks, not indices). Describes where positions were added, not a view. Tap a sector to see its strikes.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {sectorRows.map(r => {
+                const kinds: [string, number][] = [['Put Writing', r.pw], ['Call Writing', r.cw], ['Put Buying', r.pb], ['Call Buying', r.cb]]
+                kinds.sort((a, b) => b[1] - a[1])
+                const share = r.total > 0 ? kinds[0][1] / r.total : 0
+                const lead = share >= 0.5 ? `mostly ${kinds[0][0]} (${Math.round(share * 100)}%)` : `mixed, led by ${kinds[0][0]}`
+                return (
+                  <button key={r.name} onClick={() => setSectorFilter(r.name === 'BFSI (non-bank)' ? 'BFSI' : r.name)}
+                    className="text-left rounded-lg border border-gray-800 bg-gray-950/40 px-3 py-2 hover:border-cyan-700/60">
+                    <p className="text-sm font-bold text-white">{r.name} <span className="text-amber-300 font-semibold">· {secRs(r.total)}</span></p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">{lead}</p>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         )}
 
         {biasRows.length > 0 && (

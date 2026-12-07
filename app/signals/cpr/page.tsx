@@ -585,12 +585,12 @@ const fetchData = useCallback(async () => {
   )
 }
 
-// ?v=new previews the new side-by-side layout; everyone else keeps the classic page.
+// Dec 7 2026: the new side-by-side layout is now the default (approved by Manish); ?v=old shows the classic page.
 export default function CPRScanner() {
   const [mode, setMode] = useState<'classic' | 'new' | null>(null)
   useEffect(() => {
-    try { setMode(new URLSearchParams(window.location.search).get('v') === 'new' ? 'new' : 'classic') }
-    catch { setMode('classic') }
+    try { setMode(new URLSearchParams(window.location.search).get('v') === 'old' ? 'classic' : 'new') }
+    catch { setMode('new') }
   }, [])
   if (mode === null) return null
   return mode === 'new' ? <CPRScreener /> : <CPRClassic />

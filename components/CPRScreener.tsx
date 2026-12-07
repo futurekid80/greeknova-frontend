@@ -1,5 +1,5 @@
 'use client'
-// New CPR layout (preview: /signals/cpr?v=new).
+// New CPR layout (default since Dec 7 2026; the classic page is at /signals/cpr?v=old).
 // One row per stock, with Daily / Weekly / Monthly CPR side by side, so a stock that is
 // narrow only on the weekly CPR (e.g. BHEL) shows up without switching timeframes.
 import Navbar from '@/components/Navbar'

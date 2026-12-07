@@ -410,6 +410,16 @@ export default function StealthDashboard({
                 {a === 'ALL' ? 'All activity' : a === 'WRITING' ? '✍️ Writing' : a === 'BUYING' ? '🛒 Buying' : '😶 Quiet'}
               </button>
             ))}
+            {(f.activity === 'WRITING' || f.activity === 'BUYING') && (
+              <>
+                {/* Dec 7 2026: Call Writing / Put Writing (and Call / Put Buying) in one tap; same filter as the Calls / Puts buttons above */}
+                {(['CE', 'PE'] as const).map(t => (
+                  <button key={t} onClick={() => upd({ type: f.type === t ? 'ALL' : t })} className={pill(f.type === t)}>
+                    {t === 'CE' ? 'Call' : 'Put'} {f.activity === 'WRITING' ? 'Writing' : 'Buying'}
+                  </button>
+                ))}
+              </>
+            )}
             <span className="w-px h-5 bg-gray-700 mx-1" />
             <button onClick={() => upd({ confluence: !f.confluence })} className={pill(f.confluence)}>🔗 Confluence only</button>
             {expiries.length > 1 && (

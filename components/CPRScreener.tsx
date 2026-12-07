@@ -197,7 +197,7 @@ export default function CPRScreener() {
 
         <div className="flex items-end justify-between mb-5 flex-wrap gap-3">
           <div>
-            <h1 className="text-3xl font-black tracking-tight mb-1">📐 CPR Scanner <span className="text-xs font-semibold text-cyan-400 border border-cyan-800/60 rounded px-1.5 py-0.5 align-middle">new layout preview</span></h1>
+            <h1 className="text-3xl font-black tracking-tight mb-1">📐 CPR Scanner</h1>
             <p className="text-gray-500 text-sm">Daily, Weekly and Monthly CPR side by side, most compressed first. Narrow CPR = a tight range, so a bigger move is more likely than usual (direction not implied).</p>
           </div>
           <div className="flex items-center gap-2">

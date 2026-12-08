@@ -602,7 +602,7 @@ export default function StealthDashboard({
                           // Nov 11 2026: one small line per row. A row that no longer qualifies on the latest scan is
                           // frozen at its last scan, so say "as of <time>" in amber (merged into the first-caught line
                           // on the shortlist instead of adding a second line).
-                          const tm = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })
+                          const tm = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '').toLowerCase()
                           const atClose = h.freshness === 'Seen Earlier Today' && !!h.close_refreshed_at
                           const frozen = h.freshness === 'Seen Earlier Today' && !!h.last_seen && !atClose
                           const caught = showSince && !!h.first_seen
@@ -628,11 +628,19 @@ export default function StealthDashboard({
                       ? <span title={showSince && !!h.bw_activity && !h.bw_spread && h.bw_activity !== h.activity ? 'The change since yesterday\'s close and what the premium did while the open interest was being added point different ways, so this label is not certain. See the Built line below.' : unclearKeys ? NB_UNCLEAR_HINT : UNCLEAR_LABEL_HINT}><Chip cls="text-gray-400 border-gray-600 border-dashed bg-gray-800/30">{ACT_ICON[h.activity]} {h.activity_label ?? h.activity} ?</Chip></span>
                       : <span title="Inferred from the premium move (OI up + premium up 1%+ = Buying, down 1%+ = Writing, otherwise Quiet). A pattern, not seen in actual trades."><Chip cls={ACT_CHIP[h.activity]}>{ACT_ICON[h.activity]} {h.activity_label ?? h.activity}</Chip></span>
                     ) : <span className="text-gray-600">—</span>}
-                      {h.activity && (h.activity_since || h.first_seen) && (
-                        <div className="mt-0.5 text-[10px] text-gray-500 whitespace-nowrap" title="Since our scan first read this strike with this label. It is re-read every few minutes and the time restarts if the label changes. The build itself may have started a little earlier.">
-                          (Since {new Date((h.activity_since || h.first_seen) as string).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '').toLowerCase()})
-                        </div>
-                      )}
+                      {h.activity && (h.activity_since || h.first_seen) && !(h.freshness === 'Seen Earlier Today' && !!h.close_refreshed_at) && (() => {
+                        // Dec 8 2026 (member ask): how long this label has held. A row that no longer qualifies on the latest
+                        // scan is frozen, so it shows the span (start to its last scan, the same time as its "as of") instead of
+                        // "Since", which would read as still going. Rows re-read at the close are left out (their label was re-read).
+                        const t12 = (x: string) => new Date(x).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '').toLowerCase()
+                        const from = (h.activity_since || h.first_seen) as string
+                        const frozenRow = h.freshness === 'Seen Earlier Today' && !!h.last_seen
+                        return (
+                          <div className="mt-0.5 text-[10px] text-gray-500 whitespace-nowrap" title={frozenRow ? 'This strike no longer qualified on the latest scan. It carried this label from the first time to the second time shown.' : 'Since our scan first read this strike with this label. It is re-read every few minutes and the time restarts if the label changes. The build itself may have started a little earlier.'}>
+                            ({frozenRow ? `${t12(from)}–${t12(h.last_seen as string)}` : `Since ${t12(from)}`})
+                          </div>
+                        )
+                      })()}
                       {showSince && h.bw_start && h.bw_end && (() => {
                         const t = (x: string) => new Date(x).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })
                         if (h.bw_spread) return <div className="mt-1 text-[10px] text-gray-500" title="No single stretch of the day carried most of the build">Built through the day</div>

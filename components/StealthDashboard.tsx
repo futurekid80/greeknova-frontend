@@ -29,6 +29,7 @@ export interface DashHit {
   activity_label?: string
   prem_low?: number
   first_seen?: string
+  activity_since?: string
   times_seen?: number
   bw_start?: string
   bw_end?: string
@@ -627,6 +628,11 @@ export default function StealthDashboard({
                       ? <span title={showSince && !!h.bw_activity && !h.bw_spread && h.bw_activity !== h.activity ? 'The change since yesterday\'s close and what the premium did while the open interest was being added point different ways, so this label is not certain. See the Built line below.' : unclearKeys ? NB_UNCLEAR_HINT : UNCLEAR_LABEL_HINT}><Chip cls="text-gray-400 border-gray-600 border-dashed bg-gray-800/30">{ACT_ICON[h.activity]} {h.activity_label ?? h.activity} ?</Chip></span>
                       : <span title="Inferred from the premium move (OI up + premium up 1%+ = Buying, down 1%+ = Writing, otherwise Quiet). A pattern, not seen in actual trades."><Chip cls={ACT_CHIP[h.activity]}>{ACT_ICON[h.activity]} {h.activity_label ?? h.activity}</Chip></span>
                     ) : <span className="text-gray-600">—</span>}
+                      {h.activity && (h.activity_since || h.first_seen) && (
+                        <div className="mt-0.5 text-[10px] text-gray-500 whitespace-nowrap" title="Since our scan first read this strike with this label. It is re-read every few minutes and the time restarts if the label changes. The build itself may have started a little earlier.">
+                          (Since {new Date((h.activity_since || h.first_seen) as string).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '').toLowerCase()})
+                        </div>
+                      )}
                       {showSince && h.bw_start && h.bw_end && (() => {
                         const t = (x: string) => new Date(x).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })
                         if (h.bw_spread) return <div className="mt-1 text-[10px] text-gray-500" title="No single stretch of the day carried most of the build">Built through the day</div>

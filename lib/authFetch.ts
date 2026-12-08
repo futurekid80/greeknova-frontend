@@ -221,6 +221,15 @@ function forceReLoginForStaleKite() {
 // wait a moment (a one-off hiccup passes by itself), try one real refresh, and if there is
 // still no valid session, send the person to the login page and bring them back here after.
 let recoveringDeadSession = false
+// True only when Supabase clearly says this sign-in no longer exists (not a timeout, lock wait or network blip).
+function isDefinitiveAuthFailure(err: any): boolean {
+  if (!err) return false
+  if (String(err.name || '') === 'AuthSessionMissingError') return true
+  const code = String(err.code || '')
+  if (['session_not_found', 'refresh_token_not_found', 'refresh_token_already_used', 'bad_jwt', 'user_not_found', 'session_expired'].includes(code)) return true
+  const st = Number(err.status || 0)
+  return st === 400 || st === 401 || st === 403
+}
 async function recoverFromDeadSession() {
   if (recoveringDeadSession) return
   // Never bounce from the login / Zerodha-return pages themselves (would loop).
@@ -236,6 +245,24 @@ async function recoverFromDeadSession() {
     }
     if (alive) {
       clearAccessBanner()
+      return
+    }
+    // Dec 8 2026: a refresh that merely failed (many hidden tabs fighting over the sign-in lock, a slow network)
+    // is not proof the session is gone, and signing out here ends the sign-in for EVERY tab of this browser. On
+    // 8 Dec at 3:44 PM two refreshes had just succeeded and one tab still signed everyone out. Ask the server
+    // directly; sign out only when it clearly says the session is gone.
+    try {
+      const { data: ud, error: ue } = await supabase.auth.getUser()
+      if (ud?.user) {
+        clearAccessBanner()
+        return
+      }
+      if (ue && !isDefinitiveAuthFailure(ue)) {
+        noteSignOut('skipped_sign_out_refresh_failed_but_not_proven_dead')
+        return
+      }
+    } catch (e) {
+      noteSignOut('skipped_sign_out_check_failed')
       return
     }
     const back = window.location.pathname + window.location.search

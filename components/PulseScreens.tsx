@@ -3,6 +3,7 @@
 // and a buildup Heatmap. Pure client-side over the stocks the Pulse page already loads.
 // Educational only -- describes positioning, not a prediction.
 import { useEffect, useMemo, useState } from 'react'
+import { NIFTY50_WEIGHTS, NIFTY50_AS_OF } from '@/lib/niftyWeights'
 
 const API = 'https://api.greeknova.com'
 const INDICES = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']
@@ -108,7 +109,7 @@ function tileColor(hue: string, move: number) {
 }
 
 function Heatmap({ stocks, onClick, mode, stealth, sectors }: {
-  stocks: any[]; onClick?: (s: string) => void; mode: 'signal' | 'sector'; stealth: Set<string>; sectors?: Record<string, string[]>
+  stocks: any[]; onClick?: (s: string) => void; mode: 'signal' | 'sector' | 'nifty'; stealth: Set<string>; sectors?: Record<string, string[]>
 }) {
   // Height shrinks when few stocks match the filters, so tiles stay compact instead of huge empty boxes
   const W = 1000
@@ -126,6 +127,14 @@ function Heatmap({ stocks, onClick, mode, stealth, sectors }: {
       war ? 'War Zone: narrow CPR with an OI signal. A bigger range is possible, direction unknown' : '',
       st ? 'Elite Stealth strike today (₹1 crore+ of premium added)' : '',
     ].filter(Boolean)
+    if (mode === 'nifty') {
+      // Dec 9 2026: Nifty 50 view. Size = weight in the index, colour = price move only (green up, red down).
+      const w = NIFTY50_WEIGHTS[s.symbol] || 0.3
+      return {
+        symbol: s.symbol, area: w, col: tileColor(px >= 0 ? 'g' : 'r', px * 2), label: pct(px, 2), war: false, stealth: false,
+        tip: `Weight in Nifty 50: ${w.toFixed(2)}%\nPrice ${pct(px, 2)}`,
+      }
+    }
     return {
       symbol: s.symbol,
       area: Math.max(1, Math.abs(px) * 2 + Math.abs(oi)),
@@ -135,6 +144,10 @@ function Heatmap({ stocks, onClick, mode, stealth, sectors }: {
   }
 
   const groups = useMemo(() => {
+    if (mode === 'nifty') {
+      const items = stocks.map(mk)
+      return [{ key: 'NIFTY50', label: 'NIFTY 50 · size = weight in the index', items, total: items.reduce((a, b) => a + b.area, 0) }]
+    }
     if (mode === 'signal') {
       return GROUPS.map(g => {
         const items = stocks.filter(s => s.signal === g.sig).map(mk)
@@ -208,6 +221,7 @@ function Heatmap({ stocks, onClick, mode, stealth, sectors }: {
 export default function PulseScreens({ stocks, onSymbolClick, sectors }: Props) {
   const [tab, setTab] = useState<'scans' | 'heat'>('scans')
   const [mode, setMode] = useState<'signal' | 'sector'>('signal')
+  const [idx, setIdx] = useState<'all' | 'nifty'>('all')
   const [stealth, setStealth] = useState<Set<string>>(new Set())
   useEffect(() => {
     let dead = false
@@ -241,6 +255,25 @@ export default function PulseScreens({ stocks, onSymbolClick, sectors }: Props) 
   const heatFiltered = hSig !== 'all' || hOi > 0 || hPx > 0 || hVol || hWar || hSt
   const resetHeat = () => { setHSig('all'); setHOi(0); setHPx(0); setHVol(false); setHWar(false); setHSt(false) }
   const chip = (on: boolean) => `text-[11px] px-2.5 py-1 rounded-md border ${on ? 'border-indigo-500 bg-indigo-950/50 text-indigo-200' : 'border-gray-700 text-gray-400 hover:text-white'}`
+
+  // Dec 9 2026: Nifty 50 view. Each member's rough pull on the index = weight x its price move, turned into points with the
+  // index's previous close. Approximate: weights are from a monthly list and drift a little each day.
+  const niftyStocks = useMemo(() => eq.filter(s => NIFTY50_WEIGHTS[s.symbol] != null && s.price_chg_pct != null), [eq])
+  const niftyPull = useMemo(() => {
+    const row = (stocks || []).find(s => s.symbol === 'NIFTY')
+    const spot = Number(row?.cmp) || 0
+    const chg = Number(row?.price_chg_pct) || 0
+    const prev = spot && chg > -99 ? spot / (1 + chg / 100) : 0
+    const list = niftyStocks.map(s => {
+      const pctOfIndex = (NIFTY50_WEIGHTS[s.symbol] * (s.price_chg_pct || 0)) / 100
+      return { symbol: s.symbol, move: s.price_chg_pct || 0, pts: prev ? (pctOfIndex / 100) * prev : 0, pctOfIndex }
+    })
+    const hasPts = prev > 0
+    const key = (r: typeof list[number]) => (hasPts ? r.pts : r.pctOfIndex)
+    const down = list.filter(r => key(r) < 0).sort((a, b) => key(a) - key(b)).slice(0, 5)
+    const up = list.filter(r => key(r) > 0).sort((a, b) => key(b) - key(a)).slice(0, 5)
+    return { down, up, hasPts, covered: niftyStocks.length }
+  }, [niftyStocks, stocks])
 
   const top = (arr: any[], key: (s: any) => number, desc: boolean, tone: Row['tone'], fmt: (s: any) => string): Row[] =>
     arr.slice().sort((a, b) => (desc ? key(b) - key(a) : key(a) - key(b))).slice(0, 5).map(s => ({ symbol: s.symbol, v: key(s), txt: fmt(s), tone }))
@@ -285,14 +318,43 @@ export default function PulseScreens({ stocks, onSymbolClick, sectors }: Props) 
       ) : (
         <div className="rounded-xl border border-gray-800 bg-gray-900/30 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <p className="text-[11px] text-gray-500 min-w-0 flex-1">Every F&amp;O stock as a tile. Colour = what OI and price are doing; stronger colour = bigger price move; bigger tile = bigger move. <span className="text-amber-300">Gold outline</span> = War Zone · 🎯 = Elite Stealth strike today (₹1 crore+ premium added). Hover for a plain reading, click to open.</p>
+            {idx === 'nifty' && <p className="text-[11px] text-gray-500 min-w-0 flex-1">The 50 stocks that make up Nifty. Bigger tile = bigger weight in the index; green = up today, red = down today. Click a stock to open its dashboard.</p>}
+            {idx === 'all' && <p className="text-[11px] text-gray-500 min-w-0 flex-1">Every F&amp;O stock as a tile. Colour = what OI and price are doing; stronger colour = bigger price move; bigger tile = bigger move. <span className="text-amber-300">Gold outline</span> = War Zone · 🎯 = Elite Stealth strike today (₹1 crore+ premium added). Hover for a plain reading, click to open.</p>}
             <div className="flex gap-1.5">
-              {([['signal', 'By signal'], ['sector', 'By sector']] as const).map(([k, l]) => (
+              {([['all', `All ${eq.length}`], ['nifty', 'Nifty 50']] as const).map(([k, l]) => (
+                <button key={k} onClick={() => setIdx(k)}
+                  className={`text-[11px] px-2.5 py-1 rounded-md border ${idx === k ? 'border-cyan-500 bg-cyan-950/50 text-cyan-200' : 'border-gray-700 text-gray-400 hover:text-white'}`}>{l}</button>
+              ))}
+              {idx === 'all' && <span className="w-px bg-gray-800 mx-1" />}
+              {idx === 'all' && ([['signal', 'By signal'], ['sector', 'By sector']] as const).map(([k, l]) => (
                 <button key={k} onClick={() => setMode(k)}
                   className={`text-[11px] px-2.5 py-1 rounded-md border ${mode === k ? 'border-indigo-500 bg-indigo-950/50 text-indigo-200' : 'border-gray-700 text-gray-400 hover:text-white'}`}>{l}</button>
               ))}
             </div>
           </div>
+          {idx === 'nifty' ? (
+            niftyStocks.length === 0
+              ? <p className="text-xs text-gray-500 py-10 text-center">Nifty 50 prices are not loaded yet.</p>
+              : (
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
+                  <Heatmap stocks={niftyStocks} onClick={onSymbolClick} mode="nifty" stealth={stealth} sectors={sectors} />
+                  <div className="min-w-0 space-y-3">
+                    {([['Pulling Nifty down', niftyPull.down, 'text-rose-300'], ['Lifting Nifty', niftyPull.up, 'text-emerald-300']] as const).map(([t, rows, cls]) => (
+                      <div key={t} className="rounded-lg border border-gray-800 p-2.5">
+                        <p className="text-xs font-bold text-gray-200 mb-1">{t}</p>
+                        {rows.length ? rows.map(r => (
+                          <button key={r.symbol} onClick={() => onSymbolClick?.(r.symbol)} className="w-full flex items-center justify-between gap-2 py-1 text-[11px] border-t border-gray-800/70 first:border-0 hover:text-white">
+                            <span className="font-bold text-white truncate">{r.symbol}</span>
+                            <span className={`whitespace-nowrap ${cls}`}>{pct(r.move, 2)}{niftyPull.hasPts ? ` · ${r.pts > 0 ? '+' : ''}${r.pts.toFixed(0)} pts` : ''}</span>
+                          </button>
+                        )) : <p className="text-[11px] text-gray-600 py-1">None right now</p>}
+                      </div>
+                    ))}
+                    <p className="text-[10px] text-gray-500">Points are approximate: each stock&apos;s weight in Nifty 50 (list as of {NIFTY50_AS_OF}) times its price move. Educational view of what is moving the index, not a recommendation.</p>
+                  </div>
+                </div>
+              )
+          ) : (<>
           <div className="mb-3 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-gray-500 w-16">Signal</span>
@@ -318,6 +380,7 @@ export default function PulseScreens({ stocks, onSymbolClick, sectors }: Props) 
           {heatStocks.length === 0
             ? <p className="text-xs text-gray-500 py-10 text-center">No stocks match these filters. Try loosening one.</p>
             : <Heatmap stocks={heatStocks} onClick={onSymbolClick} mode={mode} stealth={stealth} sectors={sectors} />}
+          </>)}
         </div>
       )}
     </div>

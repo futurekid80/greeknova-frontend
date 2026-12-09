@@ -179,6 +179,7 @@ export default function SectorRsPage() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
+  const [showAllFor, setShowAllFor] = useState<string | null>(null)
   const [phaseFilter, setPhaseFilter] = useState<string>('All')
   const [hideSmall, setHideSmall] = useState(false)
   const [sortKey, setSortKey] = useState<SortKey>('default')
@@ -389,19 +390,35 @@ export default function SectorRsPage() {
                             {s.stealth && s.stealth.names.length > 0 && (
                               <p className="text-[11px] text-violet-300 mb-2">Quiet build-up now: {s.stealth.names.map(x => `${x.symbol} (OI ${sign(x.oi, 0)}%, price ${sign(x.px, 1)}%)`).join(' · ')}</p>
                             )}
-                            <p className="text-[11px] text-gray-500 mb-2">Each stock: its 20-day price move; how many percentage points it is ahead of (+) or behind (−) the sector&apos;s typical stock; its price move over the last 5 sessions; and its OI pattern over those 5 sessions. ● = above its own 20-day average, ○ = below. Sorted by the &quot;vs sector&quot; number.</p>
-                            <div className="grid gap-x-8 gap-y-1.5 lg:grid-cols-2">
-                              {s.stock_rows.map(r => (
-                                <div key={r.symbol} className="flex items-center gap-3 text-[11px]">
-                                  <span className={r.above20 ? 'text-emerald-400' : 'text-gray-600'}>{r.above20 == null ? '·' : r.above20 ? '●' : '○'}</span>
-                                  <span className="w-24 font-bold truncate">{r.symbol}</span>
-                                  <span className="w-20 text-right"><span className="text-gray-600 text-[10px]">20d </span><span className={tone(r.ret20)}>{sign(r.ret20)}%</span></span>
-                                  <span className="w-28 text-right"><span className="text-gray-600 text-[10px]">vs sector </span><span className={tone(r.rel20)}>{sign(r.rel20)} pts</span></span>
-                                  <span className="w-16 text-right"><span className="text-gray-600 text-[10px]">5d </span><span className={tone(r.ret5)}>{r.ret5 == null ? '—' : `${sign(r.ret5)}%`}</span></span>
-                                  <span className="text-gray-500 truncate">{r.oi_state ? STATE_NAME[r.oi_state] : ''}</span>
+                            <p className="text-[11px] text-gray-500 mb-2">● above its own 20-day average, ○ below. The bar shows how far ahead of (right) or behind (left) the sector&apos;s typical stock. Hover a stock for its 20-day and 5-day moves.</p>
+                            {(() => {
+                              // Dec 9 2026: one line per stock (dot, bar vs sector, OI pattern); moves in the hover; top 5 first.
+                              const mx = Math.max(1, ...s.stock_rows.map(r => Math.abs(r.rel20 || 0)))
+                              const rows = showAllFor === s.sector ? s.stock_rows : s.stock_rows.slice(0, 5)
+                              const OI_CLS: Record<string, string> = { LB: 'bg-emerald-950/60 text-emerald-300', SC: 'bg-cyan-950/60 text-cyan-300', SB: 'bg-red-950/60 text-red-300', LU: 'bg-orange-950/60 text-orange-300' }
+                              return (
+                                <div className="max-w-xl">
+                                  <div className="grid grid-cols-[16px_minmax(0,1fr)_120px_120px] gap-3 text-[10px] text-gray-600 pb-1"><span /><span>Stock</span><span>Vs sector</span><span>OI, last 5 sessions</span></div>
+                                  {rows.map(r => (
+                                    <div key={r.symbol} className="grid grid-cols-[16px_minmax(0,1fr)_120px_120px] items-center gap-3 text-[12px] py-1.5 border-t border-gray-800/60"
+                                      title={`${r.symbol}: 20-day move ${sign(r.ret20)}%, ${sign(r.rel20)} pts vs sector, last 5 sessions ${r.ret5 == null ? '—' : sign(r.ret5) + '%'}`}>
+                                      <span className={r.above20 ? 'text-emerald-400' : 'text-gray-600'}>{r.above20 == null ? '·' : r.above20 ? '●' : '○'}</span>
+                                      <span className="font-bold truncate">{r.symbol}</span>
+                                      <span className="relative h-1.5 rounded bg-gray-800">
+                                        <span className={`absolute top-0 h-1.5 rounded ${(r.rel20 || 0) >= 0 ? 'bg-emerald-500/70' : 'bg-red-500/70'}`}
+                                          style={{ left: (r.rel20 || 0) >= 0 ? '50%' : `${50 - (Math.abs(r.rel20 || 0) / mx) * 50}%`, width: `${Math.max(2, (Math.abs(r.rel20 || 0) / mx) * 50)}%` }} />
+                                      </span>
+                                      <span className={`text-[11px] rounded px-2 py-0.5 text-center ${r.oi_state && OI_CLS[r.oi_state] ? OI_CLS[r.oi_state] : 'bg-gray-800/60 text-gray-400'}`}>{r.oi_state ? STATE_NAME[r.oi_state] : '—'}</span>
+                                    </div>
+                                  ))}
+                                  {s.stock_rows.length > 5 && (
+                                    <button onClick={() => setShowAllFor(showAllFor === s.sector ? null : s.sector)} className="mt-2 text-[11px] text-indigo-300 hover:text-indigo-200">
+                                      {showAllFor === s.sector ? 'Show fewer' : `Show ${s.stock_rows.length - 5} more`}
+                                    </button>
+                                  )}
                                 </div>
-                              ))}
-                            </div>
+                              )
+                            })()}
                           </td>
                         </tr>
                       )}

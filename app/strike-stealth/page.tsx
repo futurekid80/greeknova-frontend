@@ -749,6 +749,8 @@ export default function StrikeStealthBuildup() {
             error={data?.error}
             emptyHint={shortlist ? 'Nothing meets the shortlist right now. It keeps only the clearest, largest positions that are still active, so on a quiet day or a thin session it can be empty. Turn it off to see everything.' : view === 'saved'
               ? (rawHits.length > 0 ? 'No hits match the current filters — loosen a filter or turn off “Best of the day”.' : 'Nothing saved yet — the background scan starts saving hits at the next market open (9:15 IST on a trading day). Use Live scan to see current hits.')
+              : (view === 'live' && timeWindow !== 'eod' && (() => { const n = new Date(Date.now() + 19800000); const m = n.getUTCHours() * 60 + n.getUTCMinutes(); const d = n.getUTCDay(); return d >= 1 && d <= 5 && m >= 555 && m < 585 })())
+              ? 'The market just opened. Hourly and 5-min activity fills in over the first 15–30 minutes, as today\'s data builds up. This page refreshes on its own. For the whole day\'s picture, see "EOD / vs prev close".'
               : `No hits in the ${(data?.window_label ?? 'selected').toLowerCase()} window right now. The 5-min and Hourly windows only show fresh activity while the market is open — pick "EOD / vs prev close" above to see the whole day's picture.`}
             onDownload={(rows) => downloadHitsCSV(rows as any, timeWindow, zone, view, greeksOn ? gk : null)}
           />

@@ -8,6 +8,32 @@ const API = 'https://api.greeknova.com'
 
 type Alert = { id: number; symbol: string; direction: 'above' | 'below'; price: number; message: string | null; active: boolean; created_at: string; triggered_at: string | null; trigger_price: number | null; current: number | null }
 
+function lev(a: string, b: string): number {
+  const m = a.length, n = b.length
+  if (!m) return n
+  if (!n) return m
+  let prev = Array.from({ length: n + 1 }, (_, j) => j)
+  for (let i = 1; i <= m; i++) {
+    const cur = [i]
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    prev = cur
+  }
+  return prev[n]
+}
+
+// Best matches for what was typed: starts-with first, then contains, then close spellings.
+function suggest(typed: string, all: string[]): string[] {
+  const q = typed.replace(/\s+/g, '').toUpperCase()
+  if (!q) return []
+  const starts = all.filter(s => s.startsWith(q))
+  const has = all.filter(s => !s.startsWith(q) && s.includes(q))
+  const lim = q.length <= 4 ? 1 : 2
+  const close = all.filter(s => !s.startsWith(q) && !s.includes(q))
+    .map(s => [s, Math.min(lev(q, s), lev(q, s.slice(0, q.length)) + 1)] as [string, number])
+    .filter(([, d]) => d <= lim).sort((a, b) => a[1] - b[1]).map(([s]) => s)
+  return [...starts, ...has, ...close].slice(0, 6)
+}
+
 async function myEndpoint(): Promise<string> {
   try {
     if (!('serviceWorker' in navigator)) return ''
@@ -26,17 +52,20 @@ export default function PriceAlerts() {
   const [price, setPrice] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [allSyms, setAllSyms] = useState<string[]>([])
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null)
 
   const load = useCallback(() => {
     fetch(`${API}/price-alerts`).then(r => r.json()).then(j => { if (Array.isArray(j?.alerts)) { setList(j.alerts); setMaxActive(j.max_active || 10) } else setList([]) }).catch(() => setList([]))
   }, [])
 
+  useEffect(() => { fetch(`${API}/price-alerts/symbols`).then(r => r.json()).then(j => { if (Array.isArray(j?.symbols)) setAllSyms(j.symbols) }).catch(() => {}) }, [])
   useEffect(() => { load(); myEndpoint().then(setEndpoint); const id = setInterval(load, 60000); return () => clearInterval(id) }, [load])
 
   const create = async () => {
     setMsg(null)
     if (!symbol.trim() || !price.trim()) { setMsg({ ok: false, t: 'Enter a symbol and a price.' }); return }
+    if (allSyms.length && !allSyms.includes(symbol.trim().toUpperCase())) { setMsg({ ok: false, t: suggestions.length ? 'Pick one of the suggested names below the symbol box.' : 'We could not find that symbol. Check the spelling.' }); return }
     setBusy(true)
     try {
       const r = await fetch(`${API}/price-alerts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol, direction, price: Number(price), message: note, endpoint }) })
@@ -48,6 +77,9 @@ export default function PriceAlerts() {
   }
   const del = async (id: number) => { await fetch(`${API}/price-alerts/${id}`, { method: 'DELETE' }).catch(() => {}); load() }
 
+  const sym = symbol.trim().toUpperCase()
+  const symOk = !allSyms.length || allSyms.includes(sym)
+  const suggestions = sym && !symOk ? suggest(sym, allSyms) : sym && allSyms.length ? suggest(sym, allSyms).filter(x => x !== sym).slice(0, 4) : []
   const active = (list || []).filter(a => a.active)
   const done = (list || []).filter(a => !a.active)
 
@@ -67,12 +99,19 @@ export default function PriceAlerts() {
         <div className="rounded-xl border border-gray-800 p-4 mb-5">
           <div className="grid grid-cols-2 gap-3 mb-3">
             <label className="text-xs text-gray-400">Symbol
-              <input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder="HINDALCO" className="mt-1 w-full rounded-md bg-gray-900 border border-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+              <input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder="HINDALCO" autoCapitalize="characters" autoCorrect="off" spellCheck={false} className={`mt-1 w-full rounded-md bg-gray-900 border px-2 py-1.5 text-sm text-gray-100 ${sym && !symOk ? 'border-amber-600' : 'border-gray-800'}`} />
             </label>
             <label className="text-xs text-gray-400">Price level
               <input value={price} onChange={e => setPrice(e.target.value)} inputMode="decimal" placeholder="910" className="mt-1 w-full rounded-md bg-gray-900 border border-gray-800 px-2 py-1.5 text-sm text-gray-100" />
             </label>
           </div>
+          {sym && (suggestions.length > 0 || !symOk) && (
+            <div className="mb-3 -mt-1 text-xs">
+              {!symOk && <span className="text-amber-400 mr-2">{suggestions.length ? 'Did you mean:' : 'No match. Check the spelling.'}</span>}
+              {symOk && <span className="text-gray-500 mr-2">Similar:</span>}
+              {suggestions.map(x => <button key={x} onClick={() => setSymbol(x)} className="mr-1.5 mb-1 px-2 py-0.5 rounded-md border border-gray-700 text-gray-200 hover:bg-white/10">{x}</button>)}
+            </div>
+          )}
           <div className="flex gap-2 mb-3">
             {(['above', 'below'] as const).map(d => (
               <button key={d} onClick={() => setDirection(d)} className={`px-3 py-1.5 rounded-lg border text-xs ${direction === d ? 'border-white/40 bg-white/10' : 'border-gray-800 text-gray-400'}`}>{d === 'above' ? 'Goes above' : 'Falls below'}</button>

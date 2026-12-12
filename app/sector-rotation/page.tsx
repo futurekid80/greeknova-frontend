@@ -344,7 +344,7 @@ export default function SectorRsPage() {
         <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
           <div>
             <h1 className="text-xl font-black">Sector Rotation</h1>
-            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price: where each sector stands against the typical F&amp;O stock, and how broad the market is.</p>
+            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price, measured against the typical F&amp;O stock.</p>
           </div>
           <button onClick={() => load(true)} disabled={loading} className="text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:text-white disabled:opacity-50">{loading ? 'Loading…' : 'Refresh'}</button>
         </div>
@@ -377,7 +377,7 @@ export default function SectorRsPage() {
               </div>
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
                 <p className="text-[10px] uppercase tracking-wide text-gray-500">Breadth running total vs Nifty</p>
-                <p className={`text-2xl font-black mt-1 ${tone(b.series[b.series.length - 1]?.cum)}`}>{sign(b.series[b.series.length - 1]?.cum, 0)} <span className="text-xs font-normal text-gray-500">since {b.series[0]?.date}</span></p>
+                {(() => { const base = (b.series[0]?.cum ?? 0) - (b.series[0]?.net ?? 0); const tot = (b.series[b.series.length - 1]?.cum ?? 0) - base; return <p className={`text-2xl font-black mt-1 ${tone(tot)}`}>{sign(tot, 0)} <span className="text-xs font-normal text-gray-500">over the last {b.series.length} sessions (from {b.series[0]?.date})</span></p> })()}
                 <p className="text-[11px] text-gray-500 mt-1">Each day, stocks up minus stocks down, added to a running total. Watch the slope, not the number.</p>
                 <DualSpark a={b.series.map(p => p.cum)} bq={b.series.map(p => p.nifty ?? null)} />
                 <div className="flex gap-4 text-[10px] mt-1"><span className="text-violet-300">━ Breadth running total</span><span className="text-amber-300">━ Nifty</span></div>

@@ -6,7 +6,7 @@ const API = 'https://api.greeknova.com'
 const OI_CHOICES = [100, 200, 500, 1000]
 const MONEY_CHOICES: [number, string][] = [[0, 'Any'], [1000000, '₹10 L'], [2500000, '₹25 L'], [5000000, '₹50 L'], [10000000, '₹1 Cr'], [50000000, '₹5 Cr']]
 
-type Screens = { muted_screens: string[]; stealth_enabled: boolean; stealth_min_oi_pct: number; stealth_min_money: number | null; fut_oi_min_pct: number }
+type Screens = { muted_screens: string[]; stealth_enabled: boolean; stealth_min_oi_pct: number; stealth_min_money: number | null; fut_oi_min_pct: number; fut_oi_quadrants: string[] }
 
 async function myEndpoint(): Promise<string> {
   try {
@@ -106,16 +106,27 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
           </div>
         )}
         <Switch on={!!enabledSignals?.includes('FUT_OI_BUILD')} onClick={() => onToggle('FUT_OI_BUILD', !enabledSignals?.includes('FUT_OI_BUILD'))}
-          label="Futures OI build (stocks and indices)" hint="Futures open interest up by your % since yesterday's close, tagged Long or Short build-up. Off until you turn it on." />
+          label="Futures OI build (stocks and indices)" hint="Futures open interest moving by your % since yesterday's close, tagged Long build-up, Short build-up, Long unwinding or Short covering. Off until you turn it on." />
         {enabledSignals?.includes('FUT_OI_BUILD') && (
           <div className="ml-2 pl-3 border-l border-gray-800 flex flex-col gap-2">
-            <label className="text-xs text-gray-400">Alert when futures OI is up at least
+            <label className="text-xs text-gray-400">Alert when futures OI has moved at least
               <select value={s.fut_oi_min_pct} onChange={e => save({ fut_oi_min_pct: Number(e.target.value) })}
                 className="ml-2 rounded-md bg-gray-900 border border-gray-800 px-2 py-1 text-sm text-gray-100">
                 {[3, 5, 10, 15, 20].map(v => <option key={v} value={v}>{v}%</option>)}
               </select>
             </label>
-            <p className="text-[11px] text-gray-600">One alert each time a stock or index passes 3, 5, 10, 15, 20 or 30% (once per level per day). You get the levels at or above your choice. Newly listed F&amp;O stocks are left out for their first month.</p>
+            <div className="flex flex-wrap gap-2">
+              {([['LB', 'Long build-up'], ['SB', 'Short build-up'], ['LU', 'Long unwinding'], ['SC', 'Short covering']] as [string, string][]).map(([k, l]) => {
+                const on = s.fut_oi_quadrants.includes(k)
+                return (
+                  <button key={k} onClick={() => save({ fut_oi_quadrants: on ? s.fut_oi_quadrants.filter(x => x !== k) : [...s.fut_oi_quadrants, k] })}
+                    className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition-all ${on ? 'bg-emerald-950/40 text-emerald-400 border-emerald-700/50' : 'bg-gray-900/40 text-gray-500 border-gray-800'}`}>
+                    {on ? '🔔' : '🔕'} {l}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-[11px] text-gray-600">One alert each time a stock or index moves past 3, 5, 10, 15, 20 or 30% in either direction (once per level per day). You get the levels at or above your choice. Newly listed F&amp;O stocks are left out for their first month.</p>
           </div>
         )}
         <div>

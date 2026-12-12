@@ -98,7 +98,7 @@ const NAV_GROUPS = [
       { href: '/delivery-confluence', label: '📦 Delivery Confluence' },
       { href: '/participant-flow', label: '🏦 Participant Flow' },
       { href: '/daily-snapshot', label: '📸 Daily Snapshot' },
-      { href: '/sector-strength', label: '🔥 Sector Strength' },
+      { href: '/sector-rotation', label: '🔄 Sector Rotation' },
       { href: '/rs',          label: 'Rel. Strength' },
       { href: '/signals/wall-migration', label: '🧱 Wall Migration' },
       { href: '/oihistory',  label: 'OI History' },

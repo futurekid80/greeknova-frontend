@@ -48,7 +48,7 @@ export const WIDGETS: Widget[] = [
   { key: 'rollover',           label: 'Rollover Tracker',         description: 'Futures rollover percentages into next series',       href: '/rollover',             destination: 'overview', defaultEnabled: false },
   { key: 'delivery-confluence',label: 'Delivery Confluence',      description: 'FUT OI x cash delivery scoring',                       href: '/delivery-confluence',  destination: 'overview', defaultEnabled: false },
   { key: 'participant-flow',   label: 'Participant Flow',         description: 'FII/DII/Pro/Client participant-wise flow',            href: '/participant-flow',     destination: 'overview', defaultEnabled: false },
-  { key: 'sector-strength',    label: 'Sector Strength',          description: 'Relative sector strength ranking',                     href: '/sector-strength',      destination: 'overview', defaultEnabled: false },
+  { key: 'sector-strength',    label: 'Sector Rotation',          description: 'Sector performance, rotation and market breadth',      href: '/sector-rotation',      destination: 'overview', defaultEnabled: false },
   { key: 'rel-strength',       label: 'Relative Strength',        description: 'Stock vs index relative strength',                     href: '/rs',                   destination: 'overview', defaultEnabled: false },
   { key: 'eod',                label: 'EOD Analysis',             description: 'End-of-day analysis',                                  href: '/eod',                  destination: 'overview', defaultEnabled: false },
   { key: 'eod-report',         label: 'EOD Report',               description: 'Formatted end-of-day report',                         href: '/eod-report',           destination: 'overview', defaultEnabled: false },

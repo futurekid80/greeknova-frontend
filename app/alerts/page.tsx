@@ -8,6 +8,7 @@ import StrikeZoneFilter from '@/components/StrikeZoneFilter'
 import { SIGNAL_META, DEFAULT_META } from '@/lib/alertMeta'
 import { formatReceivedAt } from '@/lib/formatTime'
 import AlertToggle from '@/components/AlertToggle'
+import AlertScreens from '@/components/AlertScreens'
 
 // Oct 12 2026 (mentee feedback via Manish): same ATM/±1/±2/±5/±10/All filter
 // as Jungle/UOA/OI Profile, mirroring services/strike_zones.py's in_zone()
@@ -54,6 +55,8 @@ export default function Alerts() {
   // engine -- so there's one number, one Save button, and it takes effect
   // immediately, no refresh needed.
 
+  const [screensPreview, setScreensPreview] = useState(false)
+  useEffect(() => { try { setScreensPreview(new URLSearchParams(window.location.search).get('v') === 'new') } catch {} }, [])
   const [search, setSearch]           = useState('')
   const [typeFilter, setTypeFilter]   = useState('all')
   const [sortOrder, setSortOrder]     = useState<'newest'|'oldest'>('newest')
@@ -494,6 +497,8 @@ export default function Alerts() {
             OI % changes below are measured over a 5-min rolling window (Near-Strike Unwind alerts use ~20min instead, noted per alert).
           </p>
         )}
+
+        {screensPreview && <AlertScreens enabledSignals={enabledSignals} onToggle={toggleSignal} />}
 
         <details className="mb-4 bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
           <summary className="cursor-pointer text-sm font-semibold text-gray-300">

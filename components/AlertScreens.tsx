@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, type ReactNode } from 'react'
 import AlertToggle from '@/components/AlertToggle'
 
 const API = 'https://api.greeknova.com'
@@ -30,7 +30,7 @@ function Switch({ on, onClick, label, hint }: { on: boolean; onClick: () => void
   )
 }
 
-export default function AlertScreens({ enabledSignals, onToggle }: { enabledSignals: string[] | null; onToggle: (signal: string, on: boolean) => void }) {
+export default function AlertScreens({ enabledSignals, onToggle, thresholds }: { enabledSignals: string[] | null; onToggle: (signal: string, on: boolean) => void; thresholds?: ReactNode }) {
   const [endpoint, setEndpoint] = useState<string | null>(null)
   const [s, setS] = useState<Screens | null>(null)
   const [msg, setMsg] = useState<string>('')
@@ -81,6 +81,12 @@ export default function AlertScreens({ enabledSignals, onToggle }: { enabledSign
       <div className="flex flex-col gap-2">
         <Switch on={!muted('jungle')} onClick={() => flip('jungle')} label="Options Jungle" hint="OI and volume activity in the last 5 minutes" />
         <Switch on={!muted('uoa')} onClick={() => flip('uoa')} label="UOA (unusual activity)" hint="Large unusual option activity" />
+        {thresholds && (
+          <div className="ml-2 pl-3 border-l border-gray-800">
+            <p className="text-[11px] text-gray-500 mb-1">Jungle and UOA alerts: send only when OI or volume changes by at least the % you set (5-minute change), within your strike zone.</p>
+            {thresholds}
+          </div>
+        )}
         <Switch on={s.stealth_enabled} onClick={() => save({ stealth_enabled: !s.stealth_enabled })} label="Strike Stealth (Elite only)" hint="Tagged Buying or Writing. Off until you turn it on." />
         {s.stealth_enabled && (
           <div className="ml-2 pl-3 border-l border-gray-800 flex flex-col gap-2">
@@ -104,7 +110,9 @@ export default function AlertScreens({ enabledSignals, onToggle }: { enabledSign
           <div className="flex flex-wrap gap-2">
             <AlertToggle signals={['PDH_CROSS', 'PDL_CROSS']} label="Prev Day High/Low Cross" enabledSignals={enabledSignals} onToggle={onToggle} />
             <AlertToggle signals={['PWH_CROSS', 'PWL_CROSS']} label="Prev Week High/Low Cross" enabledSignals={enabledSignals} onToggle={onToggle} />
+            <AlertToggle signals={['DAY_HIGH_BREAK', 'DAY_LOW_BREAK']} label="Day High/Low Break" enabledSignals={enabledSignals} onToggle={onToggle} />
           </div>
+          <p className="text-[11px] text-gray-600 mt-1">Day High/Low Break: once a day per stock, the first time its price moves past the day&apos;s high or low so far (after 9:45 AM; based on 5-minute readings).</p>
         </div>
       </div>
       {msg && <p className="text-[11px] text-gray-500 mt-2">{msg}</p>}

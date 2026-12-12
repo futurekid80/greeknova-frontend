@@ -498,11 +498,11 @@ export default function Alerts() {
           </p>
         )}
 
-        {screensPreview && <AlertScreens enabledSignals={enabledSignals} onToggle={toggleSignal} />}
+        {screensPreview && <AlertScreens enabledSignals={enabledSignals} onToggle={toggleSignal} thresholds={<AlertThresholds spikeThreshold={spikeThreshold} volThreshold={volThreshold} strikeZone={pushStrikeZone} onSave={saveThresholds} />} />}
 
         <details className="mb-4 bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
           <summary className="cursor-pointer text-sm font-semibold text-gray-300">
-            ⚙️ Choose which alerts you get <span className="text-xs text-gray-500 font-normal">(applies to this device — tap to mute what you don&apos;t need)</span>
+            ⚙️ {screensPreview ? 'Advanced: choose individual signal types' : 'Choose which alerts you get'} <span className="text-xs text-gray-500 font-normal">(applies to this device — tap to mute what you don&apos;t need)</span>
           </summary>
           <div className="mt-3 flex flex-col gap-3">
             <div>
@@ -607,9 +607,11 @@ export default function Alerts() {
           </div>
         )}
 
+        {!screensPreview && (
         <div className="mb-4">
-          <AlertThresholds spikeThreshold={spikeThreshold} volThreshold={volThreshold} strikeZone={pushStrikeZone} onSave={saveThresholds} />
-        </div>
+            <AlertThresholds spikeThreshold={spikeThreshold} volThreshold={volThreshold} strikeZone={pushStrikeZone} onSave={saveThresholds} />
+          </div>
+        )}
 
         {baseAlerts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center border border-gray-800/50 rounded-2xl bg-gray-900/20">

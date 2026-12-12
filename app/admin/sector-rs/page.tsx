@@ -12,7 +12,7 @@ const ADMIN_EMAIL = 'megha.jethmalani@gmail.com'
 interface StockRow { symbol: string; ret5: number | null; ret20: number; rel20: number; above20: boolean | null; oi_state: string | null }
 interface Sec {
   sector: string; stocks: number; low_confidence: boolean
-  ret5: number | null; ret20: number; ret60: number | null
+  ret1?: number | null; ret5: number | null; ret20: number; ret60: number | null
   rs5: number | null; rs20: number; rs60: number | null; momentum: number | null; phase: string
   participation: number | null; trail?: { rs20: number; momentum: number }[]; early?: boolean
   stealth?: { share: number; count: number; n: number; share_5d_ago: number | null; names: { symbol: string; oi: number; px: number }[] } | null
@@ -21,7 +21,7 @@ interface Sec {
 interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null }
 interface Data {
   as_of: string; history_days: number; note: string; error?: string
-  market: { ret5: number | null; ret20: number | null; ret60: number | null }
+  market: { ret1?: number | null; ret5: number | null; ret20: number | null; ret60: number | null }
   breadth: { adv: number; dec: number; pct_above20: number | null; percentile: number | null; zone: string | null; history_days: number; series: Pt[] }
   sectors: Sec[]
   history_check?: { label: string; sector_days: number; n5: number; excess_5d_pct: number | null; beat_5d_pct: number | null; n10: number; excess_10d_pct: number | null; beat_10d_pct: number | null }[]
@@ -70,6 +70,60 @@ function RsBar({ v }: { v: number }) {
   )
 }
 
+
+type Period = 'ret1' | 'ret5' | 'ret20'
+const PERIODS: { key: Period; label: string; long: string }[] = [
+  { key: 'ret1', label: 'Today', long: 'last session' }, { key: 'ret5', label: '1 Week', long: 'last 5 sessions' }, { key: 'ret20', label: '1 Month', long: 'last 20 sessions' },
+]
+
+function Performance({ sectors, market }: { sectors: Sec[]; market: Data['market'] }) {
+  const [period, setPeriod] = useState<Period>('ret1')
+  const [all, setAll] = useState(false)
+  const list = sectors.filter(s => !s.low_confidence && (s[period] as number | null | undefined) != null)
+    .slice().sort((a, b) => (b[period] as number) - (a[period] as number))
+  const mk = market[period] as number | null | undefined
+  const N = 6
+  const shown = all || list.length <= N * 2 ? list : [...list.slice(0, N), ...list.slice(-N)]
+  const cut = !all && list.length > N * 2 ? N : -1
+  const mx = Math.max(1, ...list.map(s => Math.abs(s[period] as number)))
+  const long = PERIODS.find(p => p.key === period)!.long
+  return (
+    <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+        <p className="text-sm font-bold">How sectors performed</p>
+        <div className="flex gap-1.5">
+          {PERIODS.map(p => (
+            <button key={p.key} onClick={() => setPeriod(p.key)}
+              className={`text-[11px] font-bold px-3 py-1.5 rounded-full border ${period === p.key ? 'bg-white text-black border-white' : 'text-gray-300 border-gray-700 hover:text-white'}`}>{p.label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. Typical F&amp;O stock: <span className={tone(mk)}>{sign(mk, 2)}%</span>. Sectors with under 5 stocks are left out.</p>
+      <div className="space-y-1">
+        {shown.map((s, i) => {
+          const v = s[period] as number
+          const w = Math.max(1.5, (Math.abs(v) / mx) * 50)
+          return (
+            <Fragment key={s.sector}>
+              {cut > 0 && i === cut && <p className="text-[10px] text-gray-600 text-center py-1">· · ·</p>}
+              <div className="grid grid-cols-[minmax(0,9rem)_1fr_3.5rem] md:grid-cols-[12rem_1fr_4rem] items-center gap-2 text-xs">
+                <span className="truncate text-gray-200">{s.sector}</span>
+                <span className="relative h-2 rounded bg-gray-800">
+                  <span className="absolute top-0 bottom-0 left-1/2 w-px bg-gray-600" />
+                  <span className={`absolute top-0 bottom-0 rounded ${v >= 0 ? 'bg-emerald-500/80' : 'bg-red-500/80'}`} style={v >= 0 ? { left: '50%', width: `${w}%` } : { right: '50%', width: `${w}%` }} />
+                </span>
+                <span className={`text-right font-bold ${tone(v)}`}>{sign(v, 2)}%</span>
+              </div>
+            </Fragment>
+          )
+        })}
+      </div>
+      {list.length > N * 2 && (
+        <button onClick={() => setAll(a => !a)} className="mt-3 text-[11px] text-indigo-300 hover:text-indigo-200">{all ? 'Show only best and worst' : `Show all ${list.length} sectors`}</button>
+      )}
+    </div>
+  )
+}
 
 const PHASE_COLOR: Record<string, string> = { Leading: '#10b981', Improving: '#38bdf8', Weakening: '#f59e0b', Lagging: '#ef4444' }
 
@@ -295,6 +349,10 @@ export default function SectorRsPage() {
               </div>
             </div>
 
+            <Performance sectors={data.sectors} market={data.market} />
+
+            <details className="mb-5">
+              <summary className="cursor-pointer text-sm font-bold text-gray-200 mb-3">Detailed rotation view: map, phases, stocks (for deeper study)</summary>
             <RotationMap sectors={data.sectors} selected={selected} onPick={(name) => {
               setPhaseFilter('All'); setSelected(name)
               setTimeout(() => document.getElementById('sector-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
@@ -316,7 +374,7 @@ export default function SectorRsPage() {
               </div>
             </div>
 
-            <details open className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed">
+            <details className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed">
               <summary className="cursor-pointer text-sm font-bold text-gray-200">How to read this page</summary>
               <ol className="list-decimal pl-5 mt-3 space-y-1.5">
                 <li><b className="text-gray-200">Top cards:</b> how many stocks are up or down today, and what share of stocks sit above their own 20-day average. It tells you whether the market is broad or narrow.</li>
@@ -428,6 +486,8 @@ export default function SectorRsPage() {
               </table>
               {visible.length === 0 && <p className="text-sm text-gray-500 px-4 py-6">No sectors match this filter right now.</p>}
             </div>
+
+            </details>
 
             {data.history_check && data.history_check.length > 0 && (
               <div className="mt-6">

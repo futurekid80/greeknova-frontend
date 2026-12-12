@@ -34,6 +34,8 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
   const [endpoint, setEndpoint] = useState<string | null>(null)
   const [s, setS] = useState<Screens | null>(null)
   const [msg, setMsg] = useState<string>('')
+  const [owner, setOwner] = useState(false)
+  const [mirror, setMirror] = useState(false)
 
   useEffect(() => {
     let dead = false
@@ -45,6 +47,11 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
         const r = await fetch(`${API}/push-screens?endpoint=${encodeURIComponent(ep)}`)
         const j = await r.json()
         if (!dead && !j.error) setS(j)
+      } catch {}
+      try {
+        const t = await fetch(`${API}/push-telegram?endpoint=${encodeURIComponent(ep)}`)
+        const tj = await t.json()
+        if (!dead && tj?.is_owner) { setOwner(true); setMirror(!!tj.mirror) }
       } catch {}
     })
     return () => { dead = true }
@@ -61,6 +68,23 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
       setMsg('Saved for this device.')
     } catch { setS(prev); setMsg('Could not save. Try again.') }
   }, [endpoint, s])
+
+  const setTg = async (on: boolean) => {
+    if (!endpoint) return
+    setMsg('')
+    try {
+      const r = await fetch(`${API}/push-telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint, on }) })
+      if (!r.ok) throw new Error('x')
+      setMirror(on); setMsg(on ? 'Telegram will now show what this device is set to receive.' : 'Telegram mirror is off.')
+    } catch { setMsg('Could not change Telegram. Try again.') }
+  }
+  const testTg = async () => {
+    setMsg('')
+    try {
+      const r = await fetch(`${API}/push-telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true }) })
+      setMsg(r.ok ? 'Test sent to Telegram.' : 'Telegram did not accept the test.')
+    } catch { setMsg('Could not reach the server.') }
+  }
 
   if (endpoint === '') {
     return (
@@ -139,6 +163,12 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
           <p className="text-[11px] text-gray-600 mt-1">Day High/Low Break: once a day per stock, the first time its price moves past the day&apos;s high or low so far (after 9:45 AM; based on 5-minute readings).</p>
         </div>
       </div>
+      {owner && (
+        <div className="mt-3 flex flex-col gap-2">
+          <Switch on={mirror} onClick={() => setTg(!mirror)} label="Also send to my Telegram (owner only)" hint="Telegram shows exactly what this device is set to receive above. The old fixed Telegram alerts are switched off." />
+          {mirror && <button onClick={testTg} className="self-start text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300">Send a test to Telegram</button>}
+        </div>
+      )}
       {msg && <p className="text-[11px] text-gray-500 mt-2">{msg}</p>}
       <p className="text-[11px] text-gray-600 mt-2">For your own reading of where positions are building. Not a recommendation.</p>
     </div>

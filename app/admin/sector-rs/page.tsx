@@ -18,7 +18,7 @@ interface Sec {
   stealth?: { share: number; count: number; n: number; share_5d_ago: number | null; names: { symbol: string; oi: number; px: number }[] } | null
   oi_counts: Record<string, number>; stock_rows: StockRow[]; rank20?: number
 }
-interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null }
+interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null; pct_above50?: number | null }
 interface Data {
   as_of: string; history_days: number; note: string; error?: string
   market: { ret1?: number | null; ret5: number | null; ret20: number | null; ret60: number | null }
@@ -121,6 +121,53 @@ function Performance({ sectors, market }: { sectors: Sec[]; market: Data['market
       {list.length > N * 2 && (
         <button onClick={() => setAll(a => !a)} className="mt-3 text-[11px] text-indigo-300 hover:text-indigo-200">{all ? 'Show only best and worst' : `Show all ${list.length} sectors`}</button>
       )}
+    </div>
+  )
+}
+
+function zoneOf(v: number): { name: string; cls: string } {
+  if (v >= 80) return { name: 'Overbought', cls: 'text-amber-300 border-amber-700 bg-amber-950/40' }
+  if (v >= 60) return { name: 'Strong', cls: 'text-emerald-300 border-emerald-700 bg-emerald-950/40' }
+  if (v > 40) return { name: 'Neutral', cls: 'text-gray-300 border-gray-700 bg-gray-800/40' }
+  if (v > 20) return { name: 'Weak', cls: 'text-orange-300 border-orange-700 bg-orange-950/40' }
+  return { name: 'Oversold', cls: 'text-sky-300 border-sky-700 bg-sky-950/40' }
+}
+
+function Gauge({ title, sub, vals }: { title: string; sub: string; vals: number[] }) {
+  if (!vals.length) return null
+  const v = vals[vals.length - 1]
+  const z = zoneOf(v)
+  const w = 300, h = 70
+  const d = vals.map((x, i) => `${i === 0 ? 'M' : 'L'}${(i / Math.max(1, vals.length - 1)) * w},${h - (x / 100) * h}`).join(' ')
+  return (
+    <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
+      <p className="text-[10px] uppercase tracking-wide text-gray-500">{title}</p>
+      <div className="flex items-baseline gap-2 mt-1">
+        <p className="text-3xl font-black">{v.toFixed(0)}<span className="text-base text-gray-500">%</span></p>
+        <span className={`text-[10px] font-bold uppercase border rounded px-2 py-0.5 ${z.cls}`}>{z.name}</span>
+      </div>
+      <div className="relative h-2.5 rounded mt-3 overflow-hidden flex">
+        <span className="bg-sky-700/70" style={{ width: '20%' }} /><span className="bg-orange-700/50" style={{ width: '20%' }} /><span className="bg-gray-600/60" style={{ width: '20%' }} /><span className="bg-emerald-700/60" style={{ width: '20%' }} /><span className="bg-amber-600/70" style={{ width: '20%' }} />
+        <span className="absolute top-0 bottom-0 w-1 bg-white rounded" style={{ left: `calc(${Math.min(99, Math.max(0, v))}% - 2px)` }} />
+      </div>
+      <div className="flex justify-between text-[9px] text-gray-600 mt-0.5"><span>0 oversold</span><span>20</span><span>40</span><span>60</span><span>80</span><span>100 overbought</span></div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full mt-2" style={{ height: h }} preserveAspectRatio="none">
+        <line x1="0" x2={w} y1={h * 0.2} y2={h * 0.2} stroke="#d97706" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        <line x1="0" x2={w} y1={h * 0.8} y2={h * 0.8} stroke="#0284c7" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        <path d={d} fill="none" stroke="#a5b4fc" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <p className="text-[11px] text-gray-500 mt-1">{sub}</p>
+    </div>
+  )
+}
+
+function BreadthGauges({ series }: { series: Pt[] }) {
+  const a20 = series.map(p => p.pct_above20).filter((x): x is number => x != null)
+  const a50 = series.map(p => p.pct_above50).filter((x): x is number => x != null)
+  return (
+    <div className="grid gap-3 md:grid-cols-2 mb-3">
+      <Gauge title="Short-term breadth: stocks above 20-day average" vals={a20} sub="Above 80 = stretched, many stocks already up a lot. Below 20 = washed out, most stocks beaten down. Dashed lines mark 80 and 20. Last 60 sessions." />
+      <Gauge title="Medium-term breadth: stocks above 50-day average" vals={a50} sub="The slower read. Moves less often than the 20-day, so a turn here carries more weight. Last 60 sessions." />
     </div>
   )
 }
@@ -326,20 +373,13 @@ export default function SectorRsPage() {
             <p className="text-xs text-gray-500 mb-4">As of {data.as_of} · {data.history_days} trading days of price history · typical F&amp;O stock: {sign(data.market.ret5)}% (5d), {sign(data.market.ret20)}% (20d), {sign(data.market.ret60)}% (60d)</p>
 
             {/* Breadth */}
-            <div className="grid gap-3 md:grid-cols-3 mb-5">
+            <BreadthGauges series={b.series} />
+
+            <div className="grid gap-3 md:grid-cols-2 mb-5">
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
                 <p className="text-[10px] uppercase tracking-wide text-gray-500">Today</p>
                 <p className="text-2xl font-black mt-1"><span className="text-emerald-400">{b.adv}</span> <span className="text-gray-600 text-base">up</span> · <span className="text-red-400">{b.dec}</span> <span className="text-gray-600 text-base">down</span></p>
                 <p className="text-[11px] text-gray-500 mt-1">Stocks closing higher vs lower in the F&amp;O universe.</p>
-              </div>
-              <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-[10px] uppercase tracking-wide text-gray-500">Stocks above their 20-day average</p>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <p className="text-2xl font-black">{b.pct_above20 != null ? `${b.pct_above20}%` : '—'}</p>
-                  {b.zone && <span className={`text-[10px] font-bold uppercase border rounded px-2 py-0.5 ${zoneStyle}`}>{b.zone}</span>}
-                </div>
-                <p className="text-[11px] text-gray-500 mt-1">{b.percentile != null ? `Higher than ${b.percentile}% of the last ${b.history_days} sessions.` : ''} Very low = washed out, very high = stretched. Versus the last few months only.</p>
-                <Spark pts={b.series.map(p => p.pct_above20 ?? 0)} color="#38bdf8" />
               </div>
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
                 <p className="text-[10px] uppercase tracking-wide text-gray-500">Cumulative breadth (up minus down, running total)</p>

@@ -18,7 +18,7 @@ interface Sec {
   stealth?: { share: number; count: number; n: number; share_5d_ago: number | null; names: { symbol: string; oi: number; px: number }[] } | null
   oi_counts: Record<string, number>; stock_rows: StockRow[]; rank20?: number
 }
-interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null; pct_above50?: number | null }
+interface Pt { date: string; adv: number; dec: number; net: number; cum: number; pct_above20: number | null; pct_above50?: number | null; nifty?: number | null }
 interface Data {
   as_of: string; history_days: number; note: string; error?: string
   market: { ret1?: number | null; ret5: number | null; ret20: number | null; ret60: number | null }
@@ -60,6 +60,22 @@ function Spark({ pts, color, h = 56 }: { pts: number[]; color: string; h?: numbe
   return <svg viewBox={`0 0 ${w} ${h}`} className="w-full" style={{ height: h }} preserveAspectRatio="none"><path d={d} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" /></svg>
 }
 
+function DualSpark({ a, bq }: { a: number[]; bq: (number | null)[] }) {
+  const w = 300, h = 70
+  const path = (arr: (number | null)[]) => {
+    const vals = arr.filter((x): x is number => x != null)
+    if (vals.length < 2) return ''
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1
+    return arr.map((v, i) => (v == null ? '' : `${i === 0 || arr[i - 1] == null ? 'M' : 'L'}${(i / (arr.length - 1)) * w},${h - ((v - lo) / span) * (h - 6) - 3}`)).join(' ')
+  }
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full mt-2" style={{ height: h }} preserveAspectRatio="none">
+      <path d={path(a)} fill="none" stroke="#a78bfa" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+      <path d={path(bq)} fill="none" stroke="#f59e0b" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
 function RsBar({ v }: { v: number }) {
   const w = Math.min(100, Math.abs(v) * 5) / 2
   return (
@@ -85,7 +101,8 @@ function Performance({ sectors, market }: { sectors: Sec[]; market: Data['market
   const N = 6
   const shown = all || list.length <= N * 2 ? list : [...list.slice(0, N), ...list.slice(-N)]
   const cut = !all && list.length > N * 2 ? N : -1
-  const mx = Math.max(1, ...list.map(s => Math.abs(s[period] as number)))
+  const absSorted = list.map(s => Math.abs(s[period] as number)).sort((a, b) => a - b)
+  const mx = Math.max(0.5, absSorted.length ? absSorted[Math.min(absSorted.length - 1, Math.floor(absSorted.length * 0.9))] : 1)
   const long = PERIODS.find(p => p.key === period)!.long
   return (
     <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5">
@@ -98,11 +115,11 @@ function Performance({ sectors, market }: { sectors: Sec[]; market: Data['market
           ))}
         </div>
       </div>
-      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. Typical F&amp;O stock: <span className={tone(mk)}>{sign(mk, 2)}%</span>. Sectors with under 5 stocks are left out.</p>
+      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. Typical F&amp;O stock: <span className={tone(mk)}>{sign(mk, 2)}%</span>. Sectors with under 5 stocks are left out. Bars are scaled so one extreme sector does not flatten the rest.</p>
       <div className="space-y-1">
         {shown.map((s, i) => {
           const v = s[period] as number
-          const w = Math.max(1.5, (Math.abs(v) / mx) * 50)
+          const w = Math.max(1.5, Math.min(1, Math.abs(v) / mx) * 50)
           return (
             <Fragment key={s.sector}>
               {cut > 0 && i === cut && <p className="text-[10px] text-gray-600 text-center py-1">· · ·</p>}
@@ -377,15 +394,27 @@ export default function SectorRsPage() {
 
             <div className="grid gap-3 md:grid-cols-2 mb-5">
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-[10px] uppercase tracking-wide text-gray-500">Today</p>
+                <p className="text-[10px] uppercase tracking-wide text-gray-500">Stocks up vs down today</p>
                 <p className="text-2xl font-black mt-1"><span className="text-emerald-400">{b.adv}</span> <span className="text-gray-600 text-base">up</span> · <span className="text-red-400">{b.dec}</span> <span className="text-gray-600 text-base">down</span></p>
-                <p className="text-[11px] text-gray-500 mt-1">Stocks closing higher vs lower in the F&amp;O universe.</p>
+                <p className="text-[11px] text-gray-500 mt-1">How many F&amp;O stocks closed higher versus lower on the last session. More up than down means a broad rise.</p>
+                <p className="text-[10px] uppercase tracking-wide text-gray-500 mt-3 mb-1">Last 5 sessions (up minus down)</p>
+                <div className="flex gap-1.5">
+                  {b.series.slice(-5).map(p => (
+                    <div key={p.date} className="flex-1 text-center">
+                      <div className={`text-xs font-bold rounded py-1 ${p.net >= 0 ? 'bg-emerald-950/60 text-emerald-300' : 'bg-red-950/60 text-red-300'}`}>{sign(p.net, 0)}</div>
+                      <div className="text-[9px] text-gray-600 mt-0.5">{p.date.slice(5)}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-gray-500 mt-2">Five sessions in a row of the same colour = a one-sided market.</p>
               </div>
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
-                <p className="text-[10px] uppercase tracking-wide text-gray-500">Cumulative breadth (up minus down, running total)</p>
-                <p className={`text-2xl font-black mt-1 ${tone(b.series[b.series.length - 1]?.cum)}`}>{sign(b.series[b.series.length - 1]?.cum, 0)}</p>
-                <p className="text-[11px] text-gray-500 mt-1">Falling while the index holds up = fewer stocks taking part.</p>
-                <Spark pts={b.series.map(p => p.cum)} color="#a78bfa" />
+                <p className="text-[10px] uppercase tracking-wide text-gray-500">Breadth running total vs Nifty</p>
+                <p className={`text-2xl font-black mt-1 ${tone(b.series[b.series.length - 1]?.cum)}`}>{sign(b.series[b.series.length - 1]?.cum, 0)} <span className="text-xs font-normal text-gray-500">since {b.series[0]?.date}</span></p>
+                <p className="text-[11px] text-gray-500 mt-1">Each day, stocks up minus stocks down, added to a running total. Watch the slope, not the number.</p>
+                <DualSpark a={b.series.map(p => p.cum)} bq={b.series.map(p => p.nifty ?? null)} />
+                <div className="flex gap-4 text-[10px] mt-1"><span className="text-violet-300">━ Breadth running total</span><span className="text-amber-300">━ Nifty</span></div>
+                <p className="text-[11px] text-gray-500 mt-2">Both lines rising = healthy, broad rally. Nifty rising while the purple line falls = few big stocks carrying the index. Both lines are stretched to the same height, so compare direction only.</p>
               </div>
             </div>
 
@@ -417,7 +446,9 @@ export default function SectorRsPage() {
             <details className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed">
               <summary className="cursor-pointer text-sm font-bold text-gray-200">How to read this page</summary>
               <ol className="list-decimal pl-5 mt-3 space-y-1.5">
-                <li><b className="text-gray-200">Top cards:</b> how many stocks are up or down today, and what share of stocks sit above their own 20-day average. It tells you whether the market is broad or narrow.</li>
+                <li><b className="text-gray-200">Breadth gauges (top):</b> what share of F&amp;O stocks sit above their own 20-day and 50-day average price, on a 0 to 100 scale. Above 80 = stretched (most stocks have already run). Below 20 = washed out (most are beaten down). In between is normal. It says how broad the market is, not where it goes next.</li>
+                <li><b className="text-gray-200">Up vs down and running total:</b> how many stocks rose versus fell, today and over the last 5 sessions, and the running total set against Nifty to spot an index held up by a few stocks.</li>
+                <li><b className="text-gray-200">How sectors performed:</b> the typical stock in each sector over the last session, week or month, best and worst first.</li>
                 <li><b className="text-gray-200">Phase</b> shows where a sector stands against the typical F&amp;O stock. <b className="text-gray-200">Leading</b> = ahead and still gaining. <b className="text-gray-200">Improving</b> = behind but gaining (the &quot;next to turn&quot; list). <b className="text-gray-200">Weakening</b> = ahead but fading. <b className="text-gray-200">Lagging</b> = behind and still fading.</li>
                 <li><b className="text-gray-200">RS</b> = the sector&apos;s typical stock move over 20 days minus the typical F&amp;O stock. Above 0 means ahead of the market. <b className="text-gray-200">Momentum</b> = how that RS changed over the last 5 sessions (▲ gaining, ▼ losing).</li>
                 <li><b className="text-gray-200">Participation</b> = share of the sector&apos;s stocks above their own 20-day average. High means the move is broad. Low means a few stocks are doing the work.</li>

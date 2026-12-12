@@ -75,6 +75,16 @@ export default function PriceAlerts() {
     } catch { setMsg({ ok: false, t: 'Could not reach the server. Try again.' }) }
     setBusy(false)
   }
+  const sendTest = async () => {
+    setMsg(null)
+    setBusy(true)
+    try {
+      const r = await fetch(`${API}/price-alerts/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint }) })
+      const j = await r.json().catch(() => ({}))
+      setMsg(r.ok ? { ok: true, t: 'Test sent. It should appear on this device in a few seconds.' } : { ok: false, t: j?.error || 'Could not send the test.' })
+    } catch { setMsg({ ok: false, t: 'Could not reach the server. Try again.' }) }
+    setBusy(false)
+  }
   const del = async (id: number) => { await fetch(`${API}/price-alerts/${id}`, { method: 'DELETE' }).catch(() => {}); load() }
 
   const sym = symbol.trim().toUpperCase()
@@ -122,6 +132,7 @@ export default function PriceAlerts() {
           </label>
           <div className="flex items-center gap-3">
             <button onClick={create} disabled={busy || endpoint === ''} className="px-4 py-1.5 rounded-lg bg-emerald-600 disabled:opacity-40 text-sm">Set alert</button>
+            <button onClick={sendTest} disabled={busy || endpoint === ''} className="px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300 disabled:opacity-40 text-sm">Send test notification</button>
             {msg && <span className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-red-400'}`}>{msg.t}</span>}
           </div>
         </div>

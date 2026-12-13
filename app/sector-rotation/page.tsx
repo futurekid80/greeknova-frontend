@@ -87,7 +87,7 @@ const PERIODS: { key: Period; label: string; long: string }[] = [
   { key: 'ret1', label: 'Today', long: 'last session' }, { key: 'ret5', label: '1 Week', long: 'last 5 sessions' }, { key: 'ret20', label: '1 Month', long: 'last 20 sessions' },
 ]
 
-function Performance({ sectors, market }: { sectors: Sec[]; market: Data['market'] }) {
+function Performance({ sectors, market, universe }: { sectors: Sec[]; market: Data['market']; universe: 'all' | 'nifty50' }) {
   const [period, setPeriod] = useState<Period>('ret1')
   const [all, setAll] = useState(false)
   const list = sectors.filter(s => !s.low_confidence && (s[period] as number | null | undefined) != null)
@@ -110,7 +110,7 @@ function Performance({ sectors, market }: { sectors: Sec[]; market: Data['market
           ))}
         </div>
       </div>
-      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. Typical F&amp;O stock: <span className={tone(mk)}>{sign(mk, 2)}%</span>. Sectors with under 5 stocks are left out. Bars are scaled so one extreme sector does not flatten the rest.</p>
+      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. {universe === 'nifty50' ? 'Typical Nifty 50 stock' : 'Typical F&amp;O stock'}: <span className={tone(mk)}>{sign(mk, 2)}%</span>. {universe === 'nifty50' ? 'Sectors with only one Nifty 50 stock are left out.' : 'Sectors with under 5 stocks are left out.'} Bars are scaled so one extreme sector does not flatten the rest.</p>
       <div className="space-y-1">
         {shown.map((s, i) => {
           const v = s[period] as number
@@ -296,11 +296,13 @@ export default function SectorRsPage() {
   const [sortKey, setSortKey] = useState<SortKey>('default')
   const [sortDir, setSortDir] = useState<1 | -1>(-1)
 
+  const [universe, setUniverse] = useState<'all' | 'nifty50'>('all')
+
   const load = useCallback(async (refresh = false) => {
     setLoading(true); setErr('')
     try {
       const { data: { session } } = await supabase.auth.getSession()
-      const res = await fetch(`${API}/sector-rotation${refresh ? '?refresh=1' : ''}`, {
+      const res = await fetch(`${API}/sector-rotation?universe=${universe}${refresh ? '&refresh=1' : ''}`, {
         headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
       })
       const j = await res.json()
@@ -310,7 +312,7 @@ export default function SectorRsPage() {
       setErr('Network error. Try again.')
     }
     setLoading(false)
-  }, [])
+  }, [universe])
 
   useEffect(() => { load() }, [load])
 
@@ -344,7 +346,13 @@ export default function SectorRsPage() {
         <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
           <div>
             <h1 className="text-xl font-black">Sector Rotation</h1>
-            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price, measured against the typical F&amp;O stock.</p>
+            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price, measured against the typical {universe === 'nifty50' ? 'Nifty 50' : 'F&amp;O'} stock.</p>
+            <div className="flex gap-1.5 mt-3">
+              {([['all', 'All F&O stocks'], ['nifty50', 'Nifty 50 only']] as const).map(([k, label]) => (
+                <button key={k} onClick={() => { setUniverse(k); setSelected(null); setShowAllFor(null) }}
+                  className={`text-[11px] font-bold px-3 py-1.5 rounded-full border ${universe === k ? 'bg-white text-black border-white' : 'text-gray-300 border-gray-700 hover:text-white'}`}>{label}</button>
+              ))}
+            </div>
           </div>
           <button onClick={() => load(true)} disabled={loading} className="text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:text-white disabled:opacity-50">{loading ? 'Loading…' : 'Refresh'}</button>
         </div>
@@ -354,7 +362,7 @@ export default function SectorRsPage() {
 
         {data && b && (
           <>
-            <p className="text-xs text-gray-500 mb-4">As of {data.as_of} · {data.history_days} trading days of price history · typical F&amp;O stock: {sign(data.market.ret5)}% (5d), {sign(data.market.ret20)}% (20d), {sign(data.market.ret60)}% (60d)</p>
+            <p className="text-xs text-gray-500 mb-4">As of {data.as_of} · {data.history_days} trading days of price history · typical {universe === 'nifty50' ? 'Nifty 50' : 'F&amp;O'} stock: {sign(data.market.ret5)}% (5d), {sign(data.market.ret20)}% (20d), {sign(data.market.ret60)}% (60d)</p>
 
             {/* Breadth */}
             <BreadthGauges series={b.series} />
@@ -385,7 +393,7 @@ export default function SectorRsPage() {
               </div>
             </div>
 
-            <Performance sectors={data.sectors} market={data.market} />
+            <Performance sectors={data.sectors} market={data.market} universe={universe} />
 
             <details className="mb-5">
               <summary className="cursor-pointer text-sm font-bold text-gray-200 mb-3">Detailed rotation view: map, phases, stocks (for deeper study)</summary>
@@ -433,7 +441,7 @@ export default function SectorRsPage() {
                 )
               })}
               <label className="flex items-center gap-1.5 text-[11px] text-gray-400 ml-2 cursor-pointer">
-                <input type="checkbox" checked={hideSmall} onChange={e => setHideSmall(e.target.checked)} /> Hide sectors with under 5 stocks
+                <input type="checkbox" checked={hideSmall} onChange={e => setHideSmall(e.target.checked)} /> Hide sectors with few stocks
               </label>
               <span className="text-[11px] text-gray-600 ml-auto">Tap a column heading to sort</span>
             </div>
@@ -481,7 +489,7 @@ export default function SectorRsPage() {
                                     <div key={r.symbol} className="grid grid-cols-[16px_minmax(0,1fr)_120px_120px] items-center gap-3 text-[12px] py-1.5 border-t border-gray-800/60"
                                       title={`${r.symbol}: 20-day move ${sign(r.ret20)}%, ${sign(r.rel20)} pts vs sector, last 5 sessions ${r.ret5 == null ? '—' : sign(r.ret5) + '%'}`}>
                                       <span className={r.above20 ? 'text-emerald-400' : 'text-gray-600'}>{r.above20 == null ? '·' : r.above20 ? '●' : '○'}</span>
-                                      <span className="font-bold truncate">{r.symbol}</span>
+                                      <a href={`/stock/${encodeURIComponent(r.symbol)}`} className="font-bold truncate text-gray-100 hover:text-emerald-400 underline decoration-dotted underline-offset-2" title={`Open ${r.symbol} page`}>{r.symbol}</a>
                                       <span className="relative h-1.5 rounded bg-gray-800">
                                         <span className={`absolute top-0 h-1.5 rounded ${(r.rel20 || 0) >= 0 ? 'bg-emerald-500/70' : 'bg-red-500/70'}`}
                                           style={{ left: (r.rel20 || 0) >= 0 ? '50%' : `${50 - (Math.abs(r.rel20 || 0) / mx) * 50}%`, width: `${Math.max(2, (Math.abs(r.rel20 || 0) / mx) * 50)}%` }} />

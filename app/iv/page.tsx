@@ -75,7 +75,9 @@ export default function IVAnalysis() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all'|'index'|'stocks'>('all')
   const [signalFilter, setSignalFilter] = useState<string>('all')
-  const [sortBy, setSortBy] = useState<'ivr'|'iv'|'em'|'dte'>('ivr')
+  const [sortBy, setSortBy] = useState<'symbol'|'atm'|'ivr'|'iv'|'ivp'|'em'|'straddle'|'dte'>('ivr')
+  const [sortDir, setSortDir] = useState<1|-1>(-1)
+  const [query, setQuery] = useState('')
   const [autoEnabled, setAutoEnabled] = useState(false)
   const [countdown, setCountdown] = useState(300)
   const intervalRef = useRef<NodeJS.Timeout|null>(null)
@@ -116,12 +118,24 @@ export default function IVAnalysis() {
   const filtered = results
     .filter(r => filter === 'all' || (filter === 'index' ? r.is_index : !r.is_index))
     .filter(r => signalFilter === 'all' || r.iv_signal === signalFilter)
+    .filter(r => !query.trim() || r.symbol.toUpperCase().includes(query.trim().toUpperCase()))
     .sort((a, b) => {
-      if (sortBy === 'ivr') return (b.ivr || 0) - (a.ivr || 0)
-      if (sortBy === 'iv')  return b.current_iv - a.current_iv
-      if (sortBy === 'em')  return b.expected_move_pct - a.expected_move_pct
-      if (sortBy === 'dte') return a.dte - b.dte
-      return 0
+      if (sortBy === 'symbol') return sortDir * a.symbol.localeCompare(b.symbol)
+      const val = (r: IVResult): number | null => {
+        if (sortBy === 'ivr') return r.ivr
+        if (sortBy === 'ivp') return r.ivp
+        if (sortBy === 'iv') return r.current_iv
+        if (sortBy === 'em') return r.expected_move_pct
+        if (sortBy === 'dte') return r.dte
+        if (sortBy === 'atm') return r.atm_strike
+        if (sortBy === 'straddle') return r.atm_straddle
+        return null
+      }
+      const av = val(a), bv = val(b)
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      return sortDir * (av - bv)
     })
 
   const highIV  = results.filter(r => r.iv_signal === 'HIGH_IV').length
@@ -226,6 +240,10 @@ export default function IVAnalysis() {
 
         {/* Filters */}
         <div className="flex items-center gap-2 mb-4 flex-wrap">
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search symbol…" aria-label="Search symbol"
+            className="w-40 px-3 py-1.5 rounded-lg text-xs bg-gray-900/60 border border-gray-800 text-white placeholder-gray-600 focus:outline-none focus:border-gray-600"/>
+          {query && <button onClick={() => setQuery('')} className="text-xs text-gray-500 hover:text-white -ml-1">Clear</button>}
+          <div className="w-px h-5 bg-gray-800 mx-1"/>
           {(['all','index','stocks'] as const).map(f => (
             <button key={f} onClick={() => setFilter(f)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all capitalize ${filter===f ? 'bg-white text-gray-900 border-white' : 'bg-gray-900/40 text-gray-400 border-gray-800 hover:text-white'}`}>
@@ -253,7 +271,7 @@ export default function IVAnalysis() {
             { key: 'em',  label: 'Exp Move' },
             { key: 'dte', label: 'DTE' },
           ].map(s => (
-            <button key={s.key} onClick={() => setSortBy(s.key as any)}
+            <button key={s.key} onClick={() => { setSortBy(s.key as any); setSortDir(s.key === 'dte' ? 1 : -1) }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${sortBy===s.key ? 'bg-amber-950 text-amber-400 border-amber-800' : 'bg-gray-900/40 text-gray-400 border-gray-800 hover:text-white'}`}>
               {s.label}
             </button>
@@ -280,9 +298,16 @@ export default function IVAnalysis() {
             <table className="w-full">
               <thead>
                 <tr className="bg-gray-900/60 border-b border-gray-800">
-                  {['Symbol','ATM Strike','IV%','IVR','IVP','Expected Move (1SD)','2SD Range','Straddle','DTE','Strategy Signal'].map((h,i)=>(
-                    <th key={h} className={`text-xs font-semibold text-gray-500 px-4 py-3.5 ${i<=1?'text-left':'text-right'} ${i===0?'pl-5':''} ${i===9?'pr-5 text-left':''}`}>{h}</th>
-                  ))}
+                  {(['Symbol','ATM Strike','IV%','IVR','IVP','Expected Move (1SD)','2SD Range','Straddle','DTE','Strategy Signal'] as const).map((h,i)=>{
+                    const key = ({ 'Symbol':'symbol','ATM Strike':'atm','IV%':'iv','IVR':'ivr','IVP':'ivp','Expected Move (1SD)':'em','Straddle':'straddle','DTE':'dte' } as Record<string,string>)[h]
+                    const on = key && sortBy === key
+                    return (
+                      <th key={h} onClick={key ? () => { if (sortBy === key) setSortDir(d => (d === 1 ? -1 : 1)); else { setSortBy(key as any); setSortDir(key === 'symbol' || key === 'dte' ? 1 : -1) } } : undefined}
+                        className={`text-xs font-semibold px-4 py-3.5 ${on ? 'text-amber-400' : 'text-gray-500'} ${key ? 'cursor-pointer select-none hover:text-gray-300' : ''} ${i<=1?'text-left':'text-right'} ${i===0?'pl-5':''} ${i===9?'pr-5 text-left':''}`}>
+                        {h}{on ? (sortDir === -1 ? ' ↓' : ' ↑') : ''}
+                      </th>
+                    )
+                  })}
                 </tr>
               </thead>
               <tbody>

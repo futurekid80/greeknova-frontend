@@ -371,7 +371,7 @@ export default function SectorRsPage() {
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
                 <p className="text-[10px] uppercase tracking-wide text-gray-500">Stocks up vs down today</p>
                 <p className="text-2xl font-black mt-1"><span className="text-emerald-400">{b.adv}</span> <span className="text-gray-600 text-base">up</span> · <span className="text-red-400">{b.dec}</span> <span className="text-gray-600 text-base">down</span></p>
-                <p className="text-[11px] text-gray-500 mt-1">How many F&amp;O stocks closed higher versus lower on the last session. More up than down means a broad rise.</p>
+                <p className="text-[11px] text-gray-500 mt-1">How many {universe === 'nifty50' ? 'Nifty 50' : 'F&amp;O'} stocks closed higher versus lower on the last session. More up than down means a broad rise.</p>
                 <p className="text-[10px] uppercase tracking-wide text-gray-500 mt-3 mb-1">Last 5 sessions (up minus down)</p>
                 <div className="flex gap-1.5">
                   {b.series.slice(-5).map(p => (

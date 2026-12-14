@@ -166,7 +166,16 @@ function downloadHitsCSV(hits: StealthHit[], window: string, zone: string, view:
     const remarks = [sizeRs !== '' ? `Size Rs ${sizeRs.toLocaleString('en-IN')}${sizeWord ? ' - ' + sizeWord : ''}` : '', priceWord, moveTxt].filter(Boolean).join(' | ')
     return [...base, sizeRs, sizeWord, priceWord, g.move_needed_pct ?? '', g.normal_move_pct ?? '', remarks]
   }
-  const rows = hits.map(h => [...cols.map(c => escapeCsv(h[c])), ...extra(h).map(escapeCsv)].join(','))
+  // Dec 14 2026 (member ask): FirstSeen / LastSeen used to export as raw UTC text (2026-12-14T06:40:04.37+00:00); now plain IST date and time that Excel reads as a time
+  const istStamp = (x?: unknown) => {
+    if (!x) return ''
+    const d = new Date(String(x))
+    if (isNaN(d.getTime())) return String(x)
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d)
+    const g = (t: string) => p.find(q => q.type === t)?.value ?? ''
+    return `${g('year')}-${g('month')}-${g('day')} ${g('hour')}:${g('minute')}`
+  }
+  const rows = hits.map(h => [...cols.map(c => escapeCsv(c === 'first_seen' || c === 'last_seen' ? istStamp(h[c]) : h[c])), ...extra(h).map(escapeCsv)].join(','))
   const csv = [header.join(','), ...rows].join('\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)

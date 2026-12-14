@@ -84,7 +84,7 @@ const PRESETS: { id: string; label: string; f: Partial<F> }[] = [
 const OI_STEPS = [0, 50000, 100000, 250000, 500000]
 const PCT_STEPS = [0, 50, 100, 200, 500]
 const PREM_STEPS = [2, 5, 10, 15]
-const SORTS = [['move', 'Lowest Move'], ['pct', 'OI% Buildup'], ['oi', 'New OI'], ['money', '₹ Added'], ['chain', 'Chain Share']] as const
+const SORTS = [['move', 'Lowest Move'], ['pct', 'OI% Buildup'], ['oi', 'New OI'], ['money', '₹ Added'], ['chain', 'Chain Share'], ['symbol', 'Symbol']] as const
 // Nov 7 2026: rupee amount in Indian units (lakh / crore)
 const fmtRs = (n: number) => n >= 10000000 ? `₹${(n / 10000000).toFixed(2)} Cr` : n >= 100000 ? `₹${(n / 100000).toFixed(1)} L` : `₹${Math.round(n).toLocaleString('en-IN')}`
 const moneyOf = (h: { new_oi: number; old_oi: number; new_premium: number; money_added?: number }) => h.money_added ?? Math.max(h.new_oi - h.old_oi, 0) * h.new_premium
@@ -184,7 +184,7 @@ export default function StealthDashboard({
     try { localStorage.setItem('gn_stealth_howto', v ? '0' : '1') } catch {}
     return !v
   })
-  const [sort, setSort] = useState<'move' | 'pct' | 'oi' | 'money' | 'chain'>(initialSort ?? 'move')
+  const [sort, setSort] = useState<'move' | 'pct' | 'oi' | 'money' | 'chain' | 'symbol'>(initialSort ?? 'move')
   const [pageSize, setPageSize] = useState(25)
   const [page, setPage] = useState(1)
 
@@ -225,6 +225,8 @@ export default function StealthDashboard({
     else if (sort === 'pct') a.sort((x, y) => y.oi_pct - x.oi_pct)
     else if (sort === 'money') a.sort((x, y) => moneyOf(y) - moneyOf(x))
     else if (sort === 'chain') a.sort((x, y) => (y.chain_share_added ?? -1) - (x.chain_share_added ?? -1))
+    // Dec 14 2026 (member ask): A to Z by symbol, then expiry, strike and CE before PE, so one stock's contracts sit together in order
+    else if (sort === 'symbol') a.sort((x, y) => x.symbol.localeCompare(y.symbol) || String(x.expiry ?? '').localeCompare(String(y.expiry ?? '')) || (x.strike - y.strike) || String(x.option_type).localeCompare(String(y.option_type)))
     else a.sort((x, y) => y.new_oi - x.new_oi)
     return a
   }, [rows, sort])
@@ -562,7 +564,7 @@ export default function StealthDashboard({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-gray-500">Sort By:</span>
             {SORTS.map(([k, label]) => (
-              <button key={k} onClick={() => { setSort(k); setPage(1) }} className={pill(sort === k, '!py-1')}>{label}{k === 'move' ? ' ↑' : ' ↓'}</button>
+              <button key={k} onClick={() => { setSort(k); setPage(1) }} className={pill(sort === k, '!py-1')}>{label}{k === 'move' || k === 'symbol' ? ' ↑' : ' ↓'}</button>
             ))}
             <select value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1) }}
               className="bg-gray-800/40 border border-gray-700 text-gray-300 text-xs rounded-lg px-2 py-1.5">
@@ -578,7 +580,7 @@ export default function StealthDashboard({
           <table className="w-full text-xs min-w-[980px]">
             <thead>
               <tr className="text-[10px] uppercase tracking-wide text-gray-500 text-left border-b border-gray-800">
-                <th className="px-3 py-2">Symbol</th><th className="px-2 py-2 text-right">Strike</th><th className="px-2 py-2">Type</th>
+                <th className="px-3 py-2"><button onClick={() => { setSort('symbol'); setPage(1) }} title="Sort A to Z by symbol" className={`uppercase tracking-wide hover:text-white ${sort === 'symbol' ? 'text-white' : ''}`}>Symbol{sort === 'symbol' ? ' ↑' : ''}</button></th><th className="px-2 py-2 text-right">Strike</th><th className="px-2 py-2">Type</th>
                 <th className="px-2 py-2">Moneyness</th><th className="px-2 py-2" title="How is this decided? OI must be rising. EOD window: judged on implied volatility versus yesterday's official close — IV down = Writing, IV up = Buying, within about 3% = Quiet, so the stock's move and time decay don't count. Other windows: premium up 1%+ = Buying, down 1%+ = Writing. Inferred, not seen in actual trades.">Activity <span className="text-gray-500 cursor-help">ⓘ</span></th><th className="px-2 py-2 text-right">OI% Increase</th>
                 <th className="px-2 py-2 text-right">New OI</th><th className="px-2 py-2 text-right bg-emerald-950/20">Premium % Move</th>
                 <th className="px-2 py-2 text-right" title="Last traded prices: the previous session's last reading vs now. Kite's own close for options is an average of the last 30 minutes, so its % change can differ.">Old → New Prem <span className="text-gray-500 cursor-help">ⓘ</span></th><th className="px-2 py-2 text-right">CMP</th><th className="px-2 py-2">Tier</th>{greeks && <th className="px-2 py-2" title="Size, option cost and the move needed, read from the option's Greeks (preview)">Greeks read</th>}

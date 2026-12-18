@@ -3,6 +3,7 @@ import './globals.css'
 import DisclaimerModal from '@/components/DisclaimerModal'
 import AlertsSidebar from '@/components/AlertsSidebar'
 import InstallPrompt from '@/components/InstallPrompt'
+import ChristmasVibe from '@/components/ChristmasVibe'
 import MovedNotice from '@/components/MovedNotice'
 import { AlertsProvider } from '@/contexts/AlertsContext'
 import { useEffect, useState } from 'react'
@@ -83,6 +84,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AlertsProvider>
           <DisclaimerModal />
           <MovedNotice />
+          <ChristmasVibe />
           <HolidayBanner />
           <AlertsSidebar />
           {children}

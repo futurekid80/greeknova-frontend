@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import DiwaliVibe, { Diya } from '@/components/DiwaliVibe'
+import { XmasTree } from '@/components/ChristmasVibe'
 
 const DEMO_API = 'https://api.greeknova.com'
 
@@ -93,6 +94,7 @@ export default function LoginPage() {
             Greek<span className="text-blue-400">Nova</span>
             <Diya />
             <DiwaliVibe />
+            <XmasTree />
           </h1>
           <p className="text-gray-400 mt-2 text-sm">
             F&O Analytics Platform

@@ -97,7 +97,7 @@ export default function PriceAlerts() {
     <div className="min-h-screen bg-gray-950 text-gray-100">
       <Navbar />
       <div className="max-w-2xl mx-auto px-4 py-5">
-        <h1 className="text-lg font-semibold mb-1">Price alerts <span className="text-xs text-amber-400 font-normal ml-2">TRIAL</span></h1>
+        <h1 className="text-lg font-semibold mb-1">Price alerts</h1>
         <p className="text-xs text-gray-500 mb-4">Get a notification when a stock or index reaches your level. Prices are checked every 5 minutes, so a very quick move between checks can be missed. Each alert fires once. Your own reminder, not a recommendation.</p>
 
         {endpoint === '' && (

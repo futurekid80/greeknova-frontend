@@ -100,7 +100,7 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
 
   return (
     <div className="mb-4 rounded-xl border border-cyan-900/50 bg-gray-900/40 px-4 py-3">
-      <p className="text-sm font-semibold text-gray-200 mb-0.5">Alerts by screen <span className="text-xs text-amber-400 font-normal ml-1">PREVIEW</span></p>
+      <p className="text-sm font-semibold text-gray-200 mb-0.5">Alerts by screen</p>
       <p className="text-[11px] text-gray-500 mb-3">Pick the screens you want notifications from. Applies to this device only.</p>
       <div className="flex flex-col gap-2">
         <Switch on={!muted('jungle')} onClick={() => flip('jungle')} label="Options Jungle" hint="OI and volume activity in the last 5 minutes" />

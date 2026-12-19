@@ -55,8 +55,8 @@ export default function Alerts() {
   // engine -- so there's one number, one Save button, and it takes effect
   // immediately, no refresh needed.
 
-  const [screensPreview, setScreensPreview] = useState(false)
-  useEffect(() => { try { setScreensPreview(new URLSearchParams(window.location.search).get('v') === 'new') } catch {} }, [])
+  const [screensPreview, setScreensPreview] = useState(true) // Dec 19 2026: "Alerts by screen" is now the default for everyone; ?v=old shows the previous panel
+  useEffect(() => { try { setScreensPreview(new URLSearchParams(window.location.search).get('v') !== 'old') } catch {} }, [])
   const [search, setSearch]           = useState('')
   const [typeFilter, setTypeFilter]   = useState('all')
   const [sortOrder, setSortOrder]     = useState<'newest'|'oldest'>('newest')

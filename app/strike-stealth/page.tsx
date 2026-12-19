@@ -257,7 +257,7 @@ export default function StrikeStealthBuildup() {
       else if (vq === 'greeks') { setGreeksOn(true); setSimple(true); setView('saved'); setTimeWindow('eod') }
       else if (vq === 'sectors') { setSectorStrip(true); setSimple(true); setView('saved'); setTimeWindow('eod') }
       else if (vq === 'old') setSimple(false)
-      else { setSimple(true); setView('saved'); setTimeWindow('eod') }
+      else { setSimple(true); setView('saved'); setTimeWindow('eod'); setSectorStrip(true) } // Dec 19 2026: sector strip is now part of the default view
     } catch {}
   }, [])
   // Nov 3 2026: only the most recent request may update the page, so a slow reply for an earlier

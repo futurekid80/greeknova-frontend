@@ -110,6 +110,7 @@ const NAV_GROUPS = [
     label: '⚡ Intraday',
     links: [
       { href: '/jungle',      label: '🌿 Options Jungle' },
+      { href: '/price-alerts', label: '🔔 Price Alerts' },
       { href: '/custom-scanner', label: '🎯 Custom Scanner' },
       { href: '/premarket',  label: '☀️ Pre-Market Brief' },
       { href: '/uoa',         label: 'UOA' },

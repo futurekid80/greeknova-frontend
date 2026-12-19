@@ -1,5 +1,5 @@
 'use client'
-// Dec 11 2026 TRIAL page (not linked anywhere): personal price alerts.
+// Dec 11 2026 trial page; linked in the Intraday menu from Dec 19 2026: personal price alerts.
 // A reminder for the member's own level, with their own note. Not a recommendation.
 import { useCallback, useEffect, useState } from 'react'
 import Navbar from '@/components/Navbar'

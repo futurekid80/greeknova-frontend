@@ -551,6 +551,7 @@ export default function Alerts() {
                   [['EMA_BULLISH_CROSS', 'EMA_BEARISH_CROSS'], '9/21 EMA Cross'],
                   [['PDH_CROSS', 'PDL_CROSS'], 'Prev Day High/Low Cross'],
                   [['PWH_CROSS', 'PWL_CROSS'], 'Prev Week High/Low Cross'],
+                  [['PMH_CROSS', 'PML_CROSS'], 'Prev Month High/Low Cross'],
                   [['PCR_CROSSOVER'], 'PCR Crossover'],
                 ] as [string[], string][]).map(([sigs, label]) => (
                   <AlertToggle key={label} signals={sigs} label={label} enabledSignals={enabledSignals} onToggle={toggleSignal} />

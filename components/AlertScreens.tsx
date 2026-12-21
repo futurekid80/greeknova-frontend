@@ -165,6 +165,7 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
           <div className="flex flex-wrap gap-2">
             <AlertToggle signals={['PDH_CROSS', 'PDL_CROSS']} label="Prev Day High/Low Cross" enabledSignals={enabledSignals} onToggle={onToggle} />
             <AlertToggle signals={['PWH_CROSS', 'PWL_CROSS']} label="Prev Week High/Low Cross" enabledSignals={enabledSignals} onToggle={onToggle} />
+            <AlertToggle signals={['PMH_CROSS', 'PML_CROSS']} label="Prev Month High/Low Cross" enabledSignals={enabledSignals} onToggle={onToggle} />
             <AlertToggle signals={['DAY_HIGH_BREAK', 'DAY_LOW_BREAK']} label="Day High/Low Break" enabledSignals={enabledSignals} onToggle={onToggle} />
           </div>
           <p className="text-[11px] text-gray-600 mt-1">Day High/Low Break: once a day per stock, the first time its price moves past the day&apos;s high or low so far (after 9:45 AM; based on 5-minute readings).</p>

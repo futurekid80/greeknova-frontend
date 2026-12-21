@@ -17,6 +17,12 @@ async function myEndpoint(): Promise<string> {
   } catch { return '' }
 }
 
+function announce(m: unknown) {
+  if (!Array.isArray(m)) return
+  try { localStorage.setItem('gn_muted_screens', JSON.stringify(m)) } catch {}
+  window.dispatchEvent(new CustomEvent('gn-muted-screens', { detail: m }))
+}
+
 function Switch({ on, onClick, label, hint }: { on: boolean; onClick: () => void; label: string; hint?: string }) {
   return (
     <button onClick={onClick}
@@ -46,7 +52,7 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
       try {
         const r = await fetch(`${API}/push-screens?endpoint=${encodeURIComponent(ep)}`)
         const j = await r.json()
-        if (!dead && !j.error) setS(j)
+        if (!dead && !j.error) { setS(j); announce(j.muted_screens) }
       } catch {}
       try {
         const t = await fetch(`${API}/push-telegram?endpoint=${encodeURIComponent(ep)}`)
@@ -66,6 +72,7 @@ export default function AlertScreens({ enabledSignals, onToggle, thresholds }: {
       const r = await fetch(`${API}/push-screens`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint, ...patch }) })
       if (!r.ok) throw new Error('x')
       setMsg('Saved for this device.')
+      if (patch.muted_screens) announce(patch.muted_screens)
     } catch { setS(prev); setMsg('Could not save. Try again.') }
   }, [endpoint, s])
 

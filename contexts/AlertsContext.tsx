@@ -142,6 +142,33 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   // read the SAME numbers from system B (one source of truth) instead of
   // maintaining its own parallel copy.
   const { spikeThreshold, volThreshold, strikeZone, enabledSignals, toggleSignal, saveThresholds } = usePushPreferences()
+
+  // Dec 21 2026: screens switched off under "Alerts by screen" (this device). The server already honours
+  // them for real push; this makes the bell panel and the browser's own pop-ups honour them too.
+  const [mutedScreens, setMutedScreens] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('gn_muted_screens') || '[]') } catch { return [] }
+  })
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const v = (e as CustomEvent).detail
+      if (Array.isArray(v)) setMutedScreens(v)
+    }
+    window.addEventListener('gn-muted-screens', onChange)
+    ;(async () => {
+      try {
+        const reg = await navigator.serviceWorker?.ready
+        const sub = await reg?.pushManager.getSubscription()
+        if (!sub) return
+        const r = await fetch(`${API}/push-screens?endpoint=${encodeURIComponent(sub.endpoint)}`)
+        const j = await r.json()
+        if (Array.isArray(j?.muted_screens)) {
+          setMutedScreens(j.muted_screens)
+          try { localStorage.setItem('gn_muted_screens', JSON.stringify(j.muted_screens)) } catch {}
+        }
+      } catch {}
+    })()
+    return () => window.removeEventListener('gn-muted-screens', onChange)
+  }, [])
   const [alerts, setAlerts]           = useState<Alert[]>([])
   const [priorityAlerts, setPriorityAlerts] = useState<Alert[]>([])
   const [marketOpen, setMarketOpen]   = useState(false)
@@ -266,7 +293,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
           // they finish loading, so this initial ENABLE doesn't need to be
           // perfect, just get the engine running.
           navigator.serviceWorker.ready.then(reg => {
-            reg.active?.postMessage({ type: 'ENABLE', data: { spikeThreshold, volThreshold, enabledSignals, strikeZone } })
+            reg.active?.postMessage({ type: 'ENABLE', data: { spikeThreshold, volThreshold, enabledSignals, strikeZone, mutedScreens } })
           })
         }
       }).catch(() => {})
@@ -368,7 +395,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('gn_alerts_enabled', 'true')
     setEnabled(true)
     const reg = await navigator.serviceWorker.ready
-    reg.active?.postMessage({ type: 'ENABLE', data: { spikeThreshold, volThreshold, enabledSignals, strikeZone } })
+    reg.active?.postMessage({ type: 'ENABLE', data: { spikeThreshold, volThreshold, enabledSignals, strikeZone, mutedScreens } })
 
     // Also subscribe this device to real server-sent push — this is what
     // makes alerts arrive reliably even when the tab is closed/backgrounded,
@@ -448,9 +475,9 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!enabled) return
     navigator.serviceWorker?.ready.then(reg => {
-      reg.active?.postMessage({ type: 'UPDATE_THRESHOLD', data: { spikeThreshold, volThreshold, enabledSignals, strikeZone } })
+      reg.active?.postMessage({ type: 'UPDATE_THRESHOLD', data: { spikeThreshold, volThreshold, enabledSignals, strikeZone, mutedScreens } })
     })
-  }, [enabled, spikeThreshold, volThreshold, enabledSignals, strikeZone])
+  }, [enabled, spikeThreshold, volThreshold, enabledSignals, strikeZone, mutedScreens])
 
   // Oct 16 2026 ("shows everything, becomes noisy" report): enabledSignals
   // (the "Alerts: OI Spikes / Fresh Builds / ..." mute toggles on Jungle/UOA)
@@ -462,7 +489,13 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   // instead; `alerts` itself is left untouched since it's still the raw
   // merge source (and the full /alerts page has its own separate, explicit
   // signal-type filter dropdown where showing everything is the point).
-  const visibleAlerts = enabledSignals ? alerts.filter(a => enabledSignals.includes(a.signal)) : alerts
+  const bySignal = enabledSignals ? alerts.filter(a => enabledSignals.includes(a.signal)) : alerts
+  const visibleAlerts = mutedScreens.length
+    ? bySignal.filter(a => {
+        const u = String((a as { url?: string }).url || '')
+        return !((u.startsWith('/jungle') && mutedScreens.includes('jungle')) || (u.startsWith('/uoa') && mutedScreens.includes('uoa')))
+      })
+    : bySignal
   const unreadCount = visibleAlerts.filter(a => a.id > lastSeenId).length
 
   return (

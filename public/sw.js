@@ -1,6 +1,6 @@
 // ── GreekNova Service Worker ──────────────────────────────────────────────────
 // BUMP THIS VERSION every time you change this file.
-const SW_VERSION = 'v2.1.0'
+const SW_VERSION = 'v2.1.1'
 
 const API = 'https://greeknova-backend-production.up.railway.app'
 const CHECK_INTERVAL_MS = 5 * 60 * 1000  // 5 minutes
@@ -33,6 +33,8 @@ let spikeThreshold = 10
 // yet / everything on", matching the backend's own null-means-all-on default.
 let volThreshold    = 20
 let enabledSignals  = null
+// Dec 21 2026: screens switched off under "Alerts by screen" ('jungle', 'uoa'); this in-browser engine used to ignore them
+let mutedScreens    = []
 let enabled        = false
 let schedulerTimer = null
 let previousKeys   = new Set()  // dedup alerts
@@ -163,6 +165,7 @@ self.addEventListener('message', async (event) => {
     spikeThreshold = data?.spikeThreshold ?? 10
     volThreshold = data?.volThreshold ?? 20
     enabledSignals = data?.enabledSignals ?? null
+    mutedScreens = Array.isArray(data?.mutedScreens) ? data.mutedScreens : mutedScreens
     console.log(`[SW ${SW_VERSION}] Enabled | oi>=${spikeThreshold} vol>=${volThreshold} signals=${enabledSignals ? enabledSignals.join(',') : 'all'}`)
     // Clear old dedup keys on enable
     previousKeys.clear()
@@ -184,6 +187,7 @@ self.addEventListener('message', async (event) => {
     spikeThreshold = data?.spikeThreshold ?? 10
     volThreshold = data?.volThreshold ?? 20
     enabledSignals = data?.enabledSignals ?? null
+    mutedScreens = Array.isArray(data?.mutedScreens) ? data.mutedScreens : mutedScreens
     previousKeys.clear()  // Clear dedup so alerts refire at new threshold
     console.log(`[SW ${SW_VERSION}] Thresholds → oi>=${spikeThreshold} vol>=${volThreshold} signals=${enabledSignals ? enabledSignals.join(',') : 'all'}`)
   }
@@ -249,6 +253,7 @@ function broadcastAlert(alert) {
 
 // ── Options Jungle alerts (OI spikes + Vol fresh builds) ──────────────────────
 async function checkOptionsJungle() {
+  if (mutedScreens.includes('jungle')) return
   const res = await fetch(
     `${API}/options-jungle?oi_threshold=${spikeThreshold}&vol_threshold=${volThreshold}`,
     { headers: authHeaders() }
@@ -336,6 +341,7 @@ async function checkOptionsJungle() {
 
 // ── UOA Whale alerts ──────────────────────────────────────────────────────────
 async function checkUOAWhales() {
+  if (mutedScreens.includes('uoa')) return
   const res  = await fetch(`${API}/uoa`, { headers: authHeaders() })
   const json = await res.json()
 

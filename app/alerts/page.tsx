@@ -209,6 +209,23 @@ export default function Alerts() {
   // for this one signal directly instead, so nothing recorded today goes
   // missing from this box.
   const [unwindDayAlerts, setUnwindDayAlerts] = useState<typeof alerts>([])
+  // Dec 21 2026: stock -> Long/Short gamma, from the same data the Gamma Squeeze page uses, shown as a tag on each Near-Strike Unwind row
+  const [gammaRegime, setGammaRegime] = useState<Record<string, string>>({})
+  useEffect(() => {
+    let dead = false
+    const load = async () => {
+      try {
+        const r = await fetch(`https://api.greeknova.com/gamma-squeeze?t=${Date.now()}`, { cache: 'no-store' })
+        const j = await r.json()
+        const m: Record<string, string> = {}
+        for (const w of (j.watchlist || [])) if (w?.symbol && w?.regime) m[w.symbol] = w.regime
+        if (!dead) setGammaRegime(m)
+      } catch {}
+    }
+    load()
+    const t = setInterval(load, 5 * 60 * 1000)
+    return () => { dead = true; clearInterval(t) }
+  }, [])
   useEffect(() => {
     const url = `https://api.greeknova.com/alerts?signal=NEAR_STRIKE_UNWIND&limit=200${viewingPast ? `&date=${selectedDate}` : ''}`
     const fetchUnwind = () => {
@@ -412,6 +429,12 @@ export default function Alerts() {
                             <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${alert.optionType === 'CE' ? 'bg-red-950/50 text-red-400' : 'bg-emerald-950/50 text-emerald-400'}`}>
                               {alert.optionType}
                             </span>
+                          )}
+                          {gammaRegime[alert.symbol] === 'SHORT_GAMMA' && (
+                            <span title="Short gamma: dealer hedging tends to amplify moves in this stock" className="text-xs font-bold px-1.5 py-0.5 rounded bg-red-950/60 border border-red-800/60 text-red-300">🔴 Short γ</span>
+                          )}
+                          {gammaRegime[alert.symbol] === 'LONG_GAMMA' && (
+                            <span title="Long gamma: dealer hedging tends to dampen moves (pinning) in this stock" className="text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/60 text-emerald-300">🟢 Long γ</span>
                           )}
                           {alert.direction && (
                             <span className={`text-xs font-semibold ${alert.direction === 'bullish' ? 'text-emerald-400' : 'text-red-400'}`}>

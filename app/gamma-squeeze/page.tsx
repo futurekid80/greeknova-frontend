@@ -451,6 +451,8 @@ export default function GammaSqueeze() {
   useEffect(() => { fetchWallTrends() }, [fetchWallTrends])
   useAutoRefresh(fetchWallTrends, 5 * 60 * 1000, false)
 
+  // Dec 21 2026: stock -> current gamma regime, shown as a tag on each Near-Strike Unwind card
+  const regimeOf = useMemo(() => { const m: Record<string, string> = {}; watchlist.forEach(r => { m[r.symbol] = r.regime }); return m }, [watchlist])
   const shortGamma = watchlist.filter(r => r.regime === 'SHORT_GAMMA')
   const longGamma  = watchlist.filter(r => r.regime === 'LONG_GAMMA')
   const activeSqueezeCount = watchlist.filter(r => r.stage === 'ACTIVE_SQUEEZE').length
@@ -683,6 +685,12 @@ export default function GammaSqueeze() {
                         <span className={`text-[10px] font-bold px-1 py-0.5 rounded ${alert.optionType === 'CE' ? 'bg-red-950/50 text-red-400' : 'bg-emerald-950/50 text-emerald-400'}`}>
                           {alert.optionType}
                         </span>
+                      )}
+                      {regimeOf[alert.symbol] === 'SHORT_GAMMA' && (
+                        <span title="Short gamma: dealer hedging tends to amplify moves in this stock" className="text-[10px] font-bold px-1 py-0.5 rounded bg-red-950/60 border border-red-800/60 text-red-300">🔴 Short γ</span>
+                      )}
+                      {regimeOf[alert.symbol] === 'LONG_GAMMA' && (
+                        <span title="Long gamma: dealer hedging tends to dampen moves (pinning) in this stock" className="text-[10px] font-bold px-1 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/60 text-emerald-300">🟢 Long γ</span>
                       )}
                     </div>
                     <p className="text-[11px] text-fuchsia-100/80 leading-snug line-clamp-2">{alert.message}</p>

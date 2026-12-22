@@ -10,10 +10,17 @@ type Res = { n: number; per_month?: number; pos?: number; base_pos?: number; avg
 type Data = {
   error?: string; symbol: string; rules: Rule[]; horizons: number[]; symbols: string[]; from: string; to: string
   sessions: number; stocks: number; full_history: number; results: Record<string, Record<string, Res>>
-  events?: Record<string, Record<string, { d: string; m: number }[]>>
+  events?: Record<string, Record<string, { d: string; m: number; from: number; to: number; end: string }[]>>
 }
 const pct = (v?: number | null) => (v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const day = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const short = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const inr = (v: number) => `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const GROUPS: { label: string; items: [string, string][] }[] = [
+  { label: 'Goes above the previous high', items: [['pdh', 'Day high (PDH)'], ['pwh', 'Week high (PWH)'], ['pmh', 'Month high (PMH)']] },
+  { label: 'Goes below the previous low', items: [['pdl', 'Day low (PDL)'], ['pwl', 'Week low (PWL)'], ['pml', 'Month low (PML)']] },
+  { label: 'Indicators', items: [['rsi60', 'RSI above 60'], ['rsi40', 'RSI below 40'], ['adx_up', 'ADX above 25, buyers stronger'], ['adx_dn', 'ADX above 25, sellers stronger']] },
+]
 const often = (m?: number) => {
   if (!m) return '–'
   if (m >= 1.5) return `About ${Math.round(m)} times a month`
@@ -21,7 +28,7 @@ const often = (m?: number) => {
   return `About once in ${Math.round(1 / m)} months`
 }
 const DEF: Record<string, string> = {
-  level: 'Counted from the moment price crosses the level, with a small slip added because nobody gets the exact price.',
+  level: 'Counted from the moment price crosses the level, with a small slip added because nobody gets the exact price. Week and month levels count once, on the first day that week or month they are crossed.',
   rsi: 'RSI 14 on daily candles. It is known only after the close, so we count from the next morning’s open.',
   adx: 'ADX 14 on daily candles. It is known only after the close, so we count from the next morning’s open.',
 }
@@ -57,7 +64,8 @@ export default function MethodStudy() {
   const ev = data?.events?.[rule]?.[String(h)]
   const who = data?.symbol === 'ALL' ? 'these stocks' : data?.symbol
   const way = r?.dir === -1 ? 'down' : 'up'
-  const held = h === 1 ? 'by the end of the first day' : `after ${h} trading days`
+  const held = h === 1 ? 'by the same day’s close' : `by the close of day ${h}`
+  const start = r?.group === 'level' ? 'Broke on' : 'Started on'
   const verdict = !v ? '' : v.verdict === 'few'
     ? `Too few cases (${v.n}) to say anything reliable. Treat these numbers as a rough look only.`
     : v.verdict === 'same' ? `No clear difference from any ordinary day in ${who}.`
@@ -77,22 +85,27 @@ export default function MethodStudy() {
 
         {data && r && v && (
           <>
-            <div className="text-xs text-gray-400 mb-1.5">Rule</div>
-            <div className="flex flex-wrap gap-2 mb-4">
-              {data.rules.map(x => <button key={x.id} aria-pressed={rule === x.id} onClick={() => setRule(x.id)} className={chip(rule === x.id)}>{x.name}</button>)}
-            </div>
-            <div className="flex flex-wrap gap-x-6 gap-y-4 mb-5">
+            <div className="text-sm font-medium mb-2">1. Pick a rule</div>
+            {GROUPS.map(g => (
+              <div key={g.label} className="mb-3">
+                <div className="text-xs text-gray-400 mb-1.5">{g.label}</div>
+                <div className="flex flex-wrap gap-2">
+                  {g.items.filter(([id]) => data.results[id]).map(([id, l]) => <button key={id} aria-pressed={rule === id} onClick={() => setRule(id)} className={chip(rule === id)}>{l}</button>)}
+                </div>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-x-6 gap-y-4 mb-5 mt-4">
               <label className="block">
-                <span className="block text-xs text-gray-400 mb-1.5">Stock</span>
+                <span className="block text-sm font-medium mb-2">2. Pick a stock</span>
                 <select value={sym} onChange={e => { setErr(''); setSym(e.target.value) }} className="bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-sm">
                   <option value="ALL">All F&amp;O stocks</option>
                   {data.symbols.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
               </label>
               <div>
-                <div className="text-xs text-gray-400 mb-1.5">Look at the move after</div>
+                <div className="text-sm font-medium mb-2">3. When it happens, check the price at</div>
                 <div className="flex flex-wrap gap-2">
-                  {data.horizons.map(x => <button key={x} aria-pressed={h === x} onClick={() => setH(x)} className={chip(h === x)}>{x === 1 ? '1 day' : `${x} days`}</button>)}
+                  {data.horizons.map(x => <button key={x} aria-pressed={h === x} onClick={() => setH(x)} className={chip(h === x)}>{x === 1 ? 'Same day’s close' : `Day ${x} close`}</button>)}
                 </div>
               </div>
             </div>
@@ -111,11 +124,26 @@ export default function MethodStudy() {
                   <Card label={data.symbol === 'ALL' ? 'Longest run of misses, typical stock' : 'Longest run of misses'} value={`${v.bad_run} in a row`} note="Times it did not go the rule’s way, back to back" />
                 </div>
               )}
+              {data.symbol === 'ALL' && <p className="text-sm text-gray-400 mb-4">Pick a single stock above to see each past case with its dates and prices.</p>}
               {ev && ev.length > 0 && (
                 <div className="rounded-xl border border-gray-800 p-4 mb-4">
-                  <div className="text-xs text-gray-400 mb-2">Most recent cases in {data.symbol}, move {held} (minus = against the rule)</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1">
-                    {ev.map(e => <div key={e.d} className="flex justify-between text-sm"><span className="text-gray-400">{day(e.d)}</span><span className={`tabular-nums ${e.m > 0 ? 'text-emerald-400' : 'text-red-400'}`}>{pct(e.m)}</span></div>)}
+                  <div className="text-sm font-medium">{ev.length === v.n ? `All ${v.n} times` : `The last ${ev.length} times`} this happened in {data.symbol}</div>
+                  <p className="text-xs text-gray-400 mt-1 mb-3">
+                    It happens only on some days, so the dates have gaps. Example: on {short(ev[0].d)} the count started at {inr(ev[0].from)}. {h === 1 ? 'The same day' : `On day ${h} (${short(ev[0].end)})`} it closed at {inr(ev[0].to)}, so the {way === 'up' ? 'rise' : 'fall'} counted is {pct(ev[0].m)}.{r.dir === -1 && ' For a low break, plus means price fell.'}
+                  </p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm tabular-nums">
+                      <thead><tr className="text-xs text-gray-400 text-right">
+                        <th className="text-left font-normal pb-2 pr-3">{start}</th><th className="font-normal pb-2 px-2">From</th>
+                        <th className="font-normal pb-2 px-2">{h === 1 ? 'Close that day' : `Close on day ${h}`}</th><th className="font-normal pb-2 pl-2">Move</th>
+                      </tr></thead>
+                      <tbody>{ev.map(e => (
+                        <tr key={e.d} className="border-t border-gray-800/70 text-right">
+                          <td className="text-left py-2 pr-3 whitespace-nowrap">{day(e.d)}</td><td className="py-2 px-2 text-gray-300">{inr(e.from)}</td>
+                          <td className="py-2 px-2 text-gray-300">{inr(e.to)}{h > 1 && <span className="block text-xs text-gray-500">{short(e.end)}</span>}</td>
+                          <td className={`py-2 pl-2 ${e.m > 0 ? 'text-emerald-400' : 'text-red-400'}`}>{pct(e.m)}</td>
+                        </tr>))}</tbody>
+                    </table>
                   </div>
                 </div>
               )}

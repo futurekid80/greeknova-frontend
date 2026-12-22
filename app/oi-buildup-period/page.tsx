@@ -257,7 +257,7 @@ export default function OIBuildupPeriod() {
                 period === 'monthly' ? 'bg-white text-gray-900 border-white' : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-white'
               }`}
             >
-              Monthly (20d)
+              This series
             </button>
           </div>
         </div>
@@ -271,6 +271,12 @@ export default function OIBuildupPeriod() {
         {data?.series_bridge && (
           <p className="text-xs text-amber-300/90 bg-amber-950/20 border border-amber-800/40 rounded-lg px-3 py-2 mb-4">
             A new series has just started, so this view looks back across the expiry and shows OI change near + next month combined until there are enough trading days in the new series.
+          </p>
+        )}
+
+        {period === 'monthly' && data && !data.series_bridge && (
+          <p className="text-xs text-gray-400 bg-gray-900/40 border border-gray-800 rounded-lg px-3 py-2 mb-4">
+            Counted from the first day of the current expiry series. Other sites may count the last 20–21 trading days, so their figures can differ.
           </p>
         )}
 
@@ -402,7 +408,7 @@ export default function OIBuildupPeriod() {
 
         <div className="mt-8 bg-gray-900/20 border border-gray-800/40 rounded-xl p-4">
           <p className="text-xs text-gray-600">
-            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across the {period === 'weekly' ? '5' : '20'} trading day window to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement; use the search box to check any other stock. The window is always the full last {period === 'weekly' ? '5' : '20'} trading sessions; other sites may start from the new series after expiry, so their numbers can differ in expiry weeks. For educational purposes only — not investment advice.
+            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across {period === 'weekly' ? 'the 5 trading day window' : 'the period shown above'} to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement; use the search box to check any other stock.{period === 'weekly' ? ' The window is always the full last 5 trading sessions; other sites may start from the new series after expiry, so their numbers can differ in expiry weeks.' : ''} For educational purposes only — not investment advice.
           </p>
         </div>
       </div>

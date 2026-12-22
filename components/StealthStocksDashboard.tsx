@@ -12,7 +12,9 @@ export interface StealthRow {
   today_oi_chg: number
   next_month_oi_chg?: number | null
   combined_oi_chg?: number | null
+  near_month_oi_chg?: number | null   // set only when today_oi_chg is near + next month together (rollover week)
   today_oi_abs?: number | null
+  next_month_oi_abs?: number | null
   price_chg: number
   net_delta?: number | null
   delivery_pct?: number | null
@@ -307,8 +309,8 @@ export default function StealthStocksDashboard({
                   <tr key={r.symbol} onClick={() => onSymbolClick(r.symbol)} className="border-b border-gray-800/50 hover:bg-gray-800/30 cursor-pointer">
                     <td className="py-2 pr-2"><span className="font-bold text-white">{r.symbol}</span> <span className="text-gray-500">₹{r.cmp?.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span></td>
                     <td className="px-2"><span className={`text-[10px] font-bold border rounded px-1.5 py-0.5 ${t.chip}`}>{t.label}</span>{r.near_miss && <span className="ml-1 text-[10px] text-gray-500" title="Price moved just outside the 1% rule">near</span>}</td>
-                    <td className="px-2 text-right"><span className="font-semibold text-emerald-400">{sgn(r.today_oi_chg)}</span>{r.today_oi_abs != null && <span className="text-gray-500"> ({fmtOI(r.today_oi_abs)})</span>}</td>
-                    <td className="px-2 text-right text-gray-400">{r.next_month_oi_chg != null ? <span className={r.next_month_oi_chg >= 0 ? 'text-emerald-500/80' : 'text-rose-400/80'}>{sgn(r.next_month_oi_chg, 1)}</span> : '—'}{r.combined_oi_chg != null && <span className="text-gray-600"> · Σ{sgn(r.combined_oi_chg, 1)}</span>}</td>
+                    <td className="px-2 text-right"><span className="font-semibold text-emerald-400">{sgn(r.today_oi_chg)}</span>{r.today_oi_abs != null && <span className="text-gray-500"> ({fmtOI(r.near_month_oi_chg != null ? Number(r.today_oi_abs) + Number(r.next_month_oi_abs || 0) : r.today_oi_abs)})</span>}{r.near_month_oi_chg != null && <span className="block text-[10px] text-gray-500">near month {sgn(r.near_month_oi_chg)}</span>}</td>
+                    <td className="px-2 text-right text-gray-400">{r.next_month_oi_chg != null ? <span className={r.next_month_oi_chg >= 0 ? 'text-emerald-500/80' : 'text-rose-400/80'}>{sgn(r.next_month_oi_chg, 1)}</span> : '—'}{r.near_month_oi_chg == null && r.combined_oi_chg != null && <span className="text-gray-600"> · Σ{sgn(r.combined_oi_chg, 1)}</span>}</td>
                     <td className={`px-2 text-right font-semibold ${r.price_chg >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{sgn(r.price_chg)}</td>
                     <td className="px-2 text-right">{r.delivery_pct != null ? <span className={r.delivery_pct >= 60 ? 'text-emerald-400' : r.delivery_pct >= 45 ? 'text-amber-400' : 'text-gray-400'}>{r.delivery_pct.toFixed(1)}%</span> : <span className="text-gray-600">—</span>}</td>
                     <td className="px-2 text-right">{r.vol_ratio != null ? <span className={r.vol_ratio >= 1.5 ? 'text-emerald-400' : r.vol_ratio <= 0.5 ? 'text-rose-400' : 'text-gray-300'}>{r.vol_ratio}×</span> : <span className="text-gray-600">—</span>}</td>

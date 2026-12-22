@@ -15,6 +15,7 @@ type Data = {
 const pct = (v?: number | null) => (v == null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const day = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const short = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const tday = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' })
 const inr = (v: number) => `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const GROUPS: { label: string; items: [string, string][] }[] = [
   { label: 'Goes above the previous high', items: [['pdh', 'Day high (PDH)'], ['pwh', 'Week high (PWH)'], ['pmh', 'Month high (PMH)']] },
@@ -126,7 +127,7 @@ export default function MethodStudy() {
               )}
               {data.symbol === 'ALL' && <p className="text-sm text-gray-400 mb-4">Pick a single stock above to see each past case with its dates and prices.</p>}
               {ev && ev.length > 0 && (
-                <div className="rounded-xl border border-gray-800 p-4 mb-4">
+                <div className="rounded-xl border border-gray-800 p-3 sm:p-4 mb-4">
                   <div className="text-sm font-medium">{ev.length === v.n ? `All ${v.n} times` : `The last ${ev.length} times`} this happened in {data.symbol}</div>
                   <p className="text-xs text-gray-400 mt-1 mb-3">
                     It happens only on some days, so the dates have gaps. Example: on {short(ev[0].d)} the count started at {inr(ev[0].from)}. {h === 1 ? 'The same day' : `On day ${h} (${short(ev[0].end)})`} it closed at {inr(ev[0].to)}, so the {way === 'up' ? 'rise' : 'fall'} counted is {pct(ev[0].m)}.{r.dir === -1 && ' For a low break, plus means price fell.'}
@@ -134,14 +135,14 @@ export default function MethodStudy() {
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm tabular-nums">
                       <thead><tr className="text-xs text-gray-400 text-right">
-                        <th className="text-left font-normal pb-2 pr-3">{start}</th><th className="font-normal pb-2 px-2">From</th>
-                        <th className="font-normal pb-2 px-2">{h === 1 ? 'Close that day' : `Close on day ${h}`}</th><th className="font-normal pb-2 pl-2">Move</th>
+                        <th className="text-left font-normal pb-2 pr-1 sm:pr-3">{start}</th><th className="font-normal pb-2 px-1 sm:px-2">From</th>
+                        <th className="font-normal pb-2 px-1 sm:px-2">{h === 1 ? 'Close that day' : `Close on day ${h}`}</th><th className="font-normal pb-2 pl-1 sm:pl-2">Move</th>
                       </tr></thead>
                       <tbody>{ev.map(e => (
                         <tr key={e.d} className="border-t border-gray-800/70 text-right">
-                          <td className="text-left py-2 pr-3 whitespace-nowrap">{day(e.d)}</td><td className="py-2 px-2 text-gray-300">{inr(e.from)}</td>
-                          <td className="py-2 px-2 text-gray-300">{inr(e.to)}{h > 1 && <span className="block text-xs text-gray-500">{short(e.end)}</span>}</td>
-                          <td className={`py-2 pl-2 ${e.m > 0 ? 'text-emerald-400' : 'text-red-400'}`}>{pct(e.m)}</td>
+                          <td className="text-left py-2 pr-1 sm:pr-3 whitespace-nowrap">{tday(e.d)}</td><td className="py-2 px-1 sm:px-2 text-gray-300">{inr(e.from)}</td>
+                          <td className="py-2 px-1 sm:px-2 text-gray-300">{inr(e.to)}{h > 1 && <span className="block text-xs text-gray-500">{short(e.end)}</span>}</td>
+                          <td className={`py-2 pl-1 sm:pl-2 ${e.m > 0 ? 'text-emerald-400' : 'text-red-400'}`}>{pct(e.m)}</td>
                         </tr>))}</tbody>
                     </table>
                   </div>

@@ -110,7 +110,7 @@ function Performance({ sectors, market, universe }: { sectors: Sec[]; market: Da
           ))}
         </div>
       </div>
-      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. {universe === 'nifty50' ? 'Typical Nifty 50 stock' : 'Typical F&amp;O stock'}: <span className={tone(mk)}>{sign(mk, 2)}%</span>. {universe === 'nifty50' ? 'Sectors with only one Nifty 50 stock are left out.' : 'Sectors with under 5 stocks are left out.'} Bars are scaled so one extreme sector does not flatten the rest.</p>
+      <p className="text-[11px] text-gray-500 mb-3">Typical stock move in each sector over the {long}. {universe === 'nifty50' ? 'Typical Nifty 50 stock' : 'Typical F&O stock'}: <span className={tone(mk)}>{sign(mk, 2)}%</span>. {universe === 'nifty50' ? 'Sectors with only one Nifty 50 stock are left out.' : 'Sectors with under 5 stocks are left out.'} Bars are scaled so one extreme sector does not flatten the rest.</p>
       <div className="space-y-1">
         {shown.map((s, i) => {
           const v = s[period] as number
@@ -346,7 +346,7 @@ export default function SectorRsPage() {
         <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
           <div>
             <h1 className="text-xl font-black">Sector Rotation</h1>
-            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price, measured against the typical {universe === 'nifty50' ? 'Nifty 50' : 'F&amp;O'} stock.</p>
+            <p className="text-sm text-gray-400 mt-1">Which sectors are ahead of the market, which are turning up, and how broad the market is. Built on price, measured against the typical {universe === 'nifty50' ? 'Nifty 50' : 'F&O'} stock.</p>
             <div className="flex gap-1.5 mt-3">
               {([['all', 'All F&O stocks'], ['nifty50', 'Nifty 50 only']] as const).map(([k, label]) => (
                 <button key={k} onClick={() => { setUniverse(k); setSelected(null); setShowAllFor(null) }}
@@ -362,7 +362,7 @@ export default function SectorRsPage() {
 
         {data && b && (
           <>
-            <p className="text-xs text-gray-500 mb-4">As of {data.as_of} · {data.history_days} trading days of price history · typical {universe === 'nifty50' ? 'Nifty 50' : 'F&amp;O'} stock: {sign(data.market.ret5)}% (5d), {sign(data.market.ret20)}% (20d), {sign(data.market.ret60)}% (60d)</p>
+            <p className="text-xs text-gray-500 mb-4">As of {data.as_of} · {data.history_days} trading days of price history · typical {universe === 'nifty50' ? 'Nifty 50' : 'F&O'} stock: {sign(data.market.ret5)}% (5d), {sign(data.market.ret20)}% (20d), {sign(data.market.ret60)}% (60d)</p>
 
             {/* Breadth */}
             <BreadthGauges series={b.series} />
@@ -371,7 +371,7 @@ export default function SectorRsPage() {
               <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4">
                 <p className="text-[10px] uppercase tracking-wide text-gray-500">Stocks up vs down today</p>
                 <p className="text-2xl font-black mt-1"><span className="text-emerald-400">{b.adv}</span> <span className="text-gray-600 text-base">up</span> · <span className="text-red-400">{b.dec}</span> <span className="text-gray-600 text-base">down</span></p>
-                <p className="text-[11px] text-gray-500 mt-1">How many {universe === 'nifty50' ? 'Nifty 50' : 'F&amp;O'} stocks closed higher versus lower on the last session. More up than down means a broad rise.</p>
+                <p className="text-[11px] text-gray-500 mt-1">How many {universe === 'nifty50' ? 'Nifty 50' : 'F&O'} stocks closed higher versus lower on the last session. More up than down means a broad rise.</p>
                 <p className="text-[10px] uppercase tracking-wide text-gray-500 mt-3 mb-1">Last 5 sessions (up minus down)</p>
                 <div className="flex gap-1.5">
                   {b.series.slice(-5).map(p => (

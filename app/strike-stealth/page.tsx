@@ -17,8 +17,8 @@ const PAGE_SIZE = 20
 
 // Dec 6 2026 (member ask, Pawan): see one group's option activity together instead of checking each stock.
 // Uses the same sector list as OI Buildup / Positional, plus a "Banks" group (private + PSU banks and BANKNIFTY),
-// because BFSI also holds insurers, NBFCs and brokers.
-const BANKS_GROUP = new Set(['AXISBANK', 'AUBANK', 'BANDHANBNK', 'BANKBARODA', 'BANKINDIA', 'CANBK', 'FEDERALBNK', 'HDFCBANK', 'ICICIBANK', 'IDFCFIRSTB', 'INDIANB', 'INDUSINDBK', 'KOTAKBANK', 'MAHABANK', 'PNB', 'RBLBANK', 'SBIN', 'UNIONBANK', 'YESBANK', 'BANKNIFTY'])
+// because Financial Services also holds insurers, NBFCs and brokers.
+const BANKS_GROUP = new Set(['AXISBANK', 'AUBANK', 'BANDHANBNK', 'BANKBARODA', 'BANKINDIA', 'CANBK', 'FEDERALBNK', 'HDFCBANK', 'ICICIBANK', 'IDFCFIRSTB', 'INDIANB', 'INDUSINDBK', 'KOTAKBANK', 'MAHABANK', 'PNB', 'RBLBANK', 'SBIN', 'UNIONBANK', 'YESBANK', 'CUB', 'KARURVYSYA', 'UJJIVANSFB', 'BANKNIFTY'])
 const SECTOR_CHOICES = ['Banks', ...SECTOR_NAMES]
 
 interface StealthHit {
@@ -450,7 +450,7 @@ export default function StrikeStealthBuildup() {
       const g = gk[(h as any).event_key] ?? gk[liveGreeksKey(h)]
       const v = g?.size_rs
       if (v == null || v <= 0) continue
-      const name = BANKS_GROUP.has(h.symbol) ? 'Banks' : (sectorOf(h.symbol) === 'BFSI' ? 'BFSI (non-bank)' : sectorOf(h.symbol))
+      const name = BANKS_GROUP.has(h.symbol) ? 'Banks' : (sectorOf(h.symbol) === 'Financial Services' ? 'Financials (non-bank)' : sectorOf(h.symbol))
       if (!name) continue
       const r = m.get(name) ?? { name, total: 0, pw: 0, cw: 0, pb: 0, cb: 0, syms: {} }
       r.total += v
@@ -693,7 +693,7 @@ export default function StrikeStealthBuildup() {
                   ? `1 stock (${symList[0][0]})`
                   : `${symList.length} stocks · biggest ${symList[0][0]} (${Math.round(topShare * 100)}%)`
                 return (
-                  <button key={r.name} onClick={() => setSectorFilter(r.name === 'BFSI (non-bank)' ? 'BFSI' : r.name)}
+                  <button key={r.name} onClick={() => setSectorFilter(r.name === 'Financials (non-bank)' ? 'Financial Services' : r.name)}
                     className="text-left rounded-lg border border-gray-800 bg-gray-950/40 px-3 py-2 hover:border-cyan-700/60">
                     <p className="text-sm font-bold text-white">{r.name} <span className="text-amber-300 font-semibold">· {secRs(r.total)}</span></p>
                     <p className="text-[11px] text-gray-400 mt-0.5">{lead}</p>

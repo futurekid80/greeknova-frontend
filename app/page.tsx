@@ -1,4 +1,5 @@
 'use client'
+import { SECTOR_MAP } from '@/lib/sectors'
 import Navbar from '@/components/Navbar'
 export const dynamic = 'force-dynamic'
 import { useEffect, useState, useRef } from 'react'
@@ -45,33 +46,6 @@ interface CPRRow { symbol:string; tc:number; bc:number; pivot:number; width_pct:
 interface PulseStock { symbol:string; cmp:number; oi_chg_pct:number; price_chg_pct:number; signal:string; label:string; confluence?:boolean; width_pct?:number; width_pts?:number; width_emoji?:string; cpr_position?:string; has_oi_signal?:boolean; oi_now?:number; oi_prev?:number; vol_surge?:boolean; vol_ratio?:number; week52_high?:number; pct_from_52w_high?:number; at_52w_high?:boolean; oi_comb?:number|null }
 
 // ── Sector Performance ────────────────────────────────────────────────────────
-const SECTOR_MAP: Record<string, string[]> = {
-  "Auto": ["ASHOKLEY","ATHERENERG","BAJAJ-AUTO","EICHERMOT","FORCEMOT","HEROMOTOCO","HYUNDAI","M&M","MARUTI","TMPV","TVSMOTOR"],
-  "Auto Ancillary": ["BHARATFORG","BOSCHLTD","MOTHERSON","SONACOMS","UNOMINDA"],
-  "Aviation": ["INDIGO"],
-  "BFSI": ["360ONE","ABCAPITAL","ANGELONE","AUBANK","AXISBANK","BAJAJFINSV","BAJFINANCE","BANDHANBNK","BANKBARODA","BANKINDIA","CANBK","CHOLAFIN","FEDERALBNK","HDFCAMC","HDFCBANK","HDFCLIFE","ICICIBANK","ICICIGI","ICICIPRULI","IDFCFIRSTB","INDIANB","INDUSINDBK","IREDA","IRFC","KOTAKBANK","LICHSGFIN","LICI","LTF","MAHABANK","MANAPPURAM","MFSL","MOTILALOFS","MUTHOOTFIN","NAM-INDIA","PFC","PNB","PNBHOUSING","RBLBANK","RECLTD","SBICARD","SBILIFE","SBIN","SHRIRAMFIN","UNIONBANK","YESBANK"],
-  "Capital Goods": ["ABB","AMBER","BEL","BHEL","BLUESTARCO","CGPOWER","CROMPTON","CUMMINSIND","GVT&D","HAL","HAVELLS","KAYNES","KEI","LT","POLYCAB","POWERINDIA","PREMIERENE","SIEMENS","SUZLON","TIINDIA","VOLTAS","WAAREEENER"],
-  "Cement": ["AMBUJACEM","SHREECEM","ULTRACEMCO"],
-  "Chemicals": ["ASIANPAINT","ASTRAL","PIDILITIND","PIIND","SOLARINDS","SRF","SUPREMEIND","UPL"],
-  "Consumer Discretionary": ["DIXON","PAGEIND","PGEL","TITAN"],
-  "Consumer Internet": ["ETERNAL","NAUKRI","NYKAA","PAYTM","POLICYBZR","SWIGGY"],
-  "Defence": ["BDL","COCHINSHIP","MAZDOCK"],
-  "Diversified": ["ADANIENT","BAJAJHLDNG","GRASIM"],
-  "FMCG": ["BRITANNIA","COLPAL","DABUR","GODFRYPHLP","GODREJCP","HINDUNILVR","ITC","MARICO","NESTLEIND","PATANJALI","RADICO","TATACONSUM","UNITDSPR","VBL"],
-  "Financial Services": ["BSE","CAMS","CDSL","IEX","JIOFIN","KFINTECH","MCX"],
-  "Healthcare": ["APOLLOHOSP","FORTIS","MAXHEALTH"],
-  "Hospitality": ["INDHOTEL"],
-  "IT": ["COFORGE","HCLTECH","INFY","KPITTECH","MPHASIS","OFSS","PERSISTENT","SAGILITY","TATAELXSI","TCS","TECHM","WIPRO"],
-  "Infrastructure": ["ADANIPORTS","GMRAIRPORT","NBCC","RVNL"],
-  "Logistics": ["CONCOR","DELHIVERY"],
-  "Metals & Mining": ["APLAPOLLO","COALINDIA","HINDALCO","HINDZINC","JINDALSTEL","JSWSTEEL","NATIONALUM","NMDC","SAIL","TATASTEEL","VEDL"],
-  "Oil & Gas": ["BPCL","GAIL","HINDPETRO","IOC","OIL","ONGC","PETRONET","RELIANCE"],
-  "Pharma": ["ALKEM","AUROPHARMA","BIOCON","CIPLA","DIVISLAB","DRREDDY","GLENMARK","LAURUSLABS","LUPIN","MANKIND","SUNPHARMA","TORNTPHARM","ZYDUSLIFE"],
-  "Real Estate": ["DLF","GODREJPROP","LODHA","OBEROIRLTY","PHOENIXLTD","PRESTIGE"],
-  "Retail": ["DMART","JUBLFOOD","KALYANKJIL","TRENT","VMM"],
-  "Telecom": ["BHARTIARTL","IDEA","INDUSTOWER"],
-  "Utilities": ["ADANIENSOL","ADANIGREEN","ADANIPOWER","INOXWIND","JSWENERGY","NHPC","NTPC","POWERGRID","TATAPOWER"],
-}
 
 function getSectorPerf(stocks: PulseStock[]) {
   return Object.entries(SECTOR_MAP).map(([sector, symbols]) => {

@@ -474,17 +474,17 @@ function StealthCard({ s, onSymbolClick, wall }: { s: StealthStock; onSymbolClic
 
 // ── Vol Breakout Card
 function VolCard({ s }: { s: VolStock }) {
-  const isLong = s.signal_type?.includes('LONG') || s.signal_type?.includes('BULLISH')
+  // Dec 23 2026: the feed sends the tag as `signal`; this card read `signal_type`, so it had no name and was always red
+  const sig: string = (s as any).signal || s.signal_type || ''
+  const m = signalLabel(sig)
   return (
-    <div className={`rounded-xl border p-4 ${isLong ? 'border-emerald-700/50 bg-emerald-950/20' : 'border-red-700/50 bg-red-950/20'}`}>
+    <div className={`rounded-xl p-4 ${m.bg}`}>
       <div className="flex items-start justify-between mb-3">
         <div>
           <p className="text-lg font-bold text-white">{s.symbol}</p>
           <p className="text-sm text-gray-300">₹{fmtCmp(s.cmp)}</p>
         </div>
-        <span className={`text-xs font-semibold ${isLong ? 'text-emerald-400' : 'text-red-400'}`}>
-          {s.signal_type?.replace(/_/g, ' ')}
-        </span>
+        <span className={`text-xs font-semibold ${m.color}`}>{m.label}</span>
       </div>
       <div className="grid grid-cols-2 gap-2 text-center">
         <div>
@@ -492,7 +492,7 @@ function VolCard({ s }: { s: VolStock }) {
           <p className="text-sm font-bold text-amber-400">{((s as any).vol_ratio ?? s.volume_ratio ?? 0).toFixed(1)}x</p>
         </div>
         <div>
-          <p className="text-[10px] text-gray-400">OI Chg</p>
+          <p className="text-[10px] text-gray-400">OI Chg{(s as any).oi_basis === 'near_next' ? ' (near + next)' : ''}</p>
           <p className={`text-sm font-bold ${((s as any).oi_chg_pct ?? (s as any).fut_oi_chg_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
             {fmt((s as any).oi_chg_pct ?? (s as any).fut_oi_chg_pct ?? 0)}
           </p>

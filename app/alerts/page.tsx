@@ -1,4 +1,5 @@
 'use client'
+import { alertScreen, SCREEN_CHIP } from '@/lib/alertScreen'
 import Navbar from '@/components/Navbar'
 import { useEffect, useRef, useState } from 'react'
 import { Bell, BellOff, RefreshCw, Trash2, Clock, Search, X, ExternalLink } from 'lucide-react'
@@ -134,11 +135,11 @@ export default function Alerts() {
         const t = v == null ? '' : String(v)
         return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
       }
-      const head = ['Time(IST)','Symbol','Signal','Strike','Type','Spot','OptionLTP','OI%','Vol%','Score','Bias','Direction','StrikesFromATM','Message']
+      const head = ['Time(IST)','Symbol','Signal','Screen','Strike','Type','Spot','OptionLTP','OI%','Vol%','Score','Bias','Direction','StrikesFromATM','Message']
       const lines = [head.join(',')]
       for (const r of rows) {
         const t = new Date(r.receivedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })
-        lines.push([t, r.symbol, r.signal, r.strike, r.optionType, r.spot, r.ltp, r.oiPct, r.volPct, r.score, r.bias, r.direction, r.strikesAway, r.message].map(esc).join(','))
+        lines.push([t, r.symbol, r.signal, alertScreen(r), r.strike, r.optionType, r.spot, r.ltp, r.oiPct, r.volPct, r.score, r.bias, r.direction, r.strikesAway, r.message].map(esc).join(','))
       }
       const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
       const a = document.createElement('a')
@@ -701,6 +702,12 @@ export default function Alerts() {
                         <span className={`text-xs font-bold px-2 py-0.5 rounded-lg border ${m.color} ${m.bg} ${m.border}`}>
                           {m.label}
                         </span>
+                        {(() => {
+                          const scr = alertScreen(alert)
+                          return scr === 'Other' ? null : (
+                            <span title="The screen this alert comes from" className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${SCREEN_CHIP[scr] || 'text-gray-300 border-gray-700 bg-gray-900/50'}`}>{scr}</span>
+                          )
+                        })()}
                         {alert.score && (
                           <span className="text-xs text-orange-400 font-bold">{alert.score}/5</span>
                         )}

@@ -17,14 +17,14 @@ interface TFRow {
   cpr_position: string; cpr_trend: string; trend_label: string
 }
 interface OISignal { signal_type: string; bias: string; option_type: string; strike: number; score: number }
-// Dec 23 2026: futures buildup, read from the same feed and with the same rule as Pulse's Long / Short Buildup
+// Dec 23 2026: futures buildup, read from the same feed as Pulse and shown exactly as Pulse tags the stock
 interface FutBuild { signal: 'LONG_BUILDUP' | 'SHORT_BUILDUP'; oi: number }
 function futBuildup(p: any, basis: 'near' | 'combined'): FutBuild | null {
   if (p?.signal !== 'LONG_BUILDUP' && p?.signal !== 'SHORT_BUILDUP') return null
   const near = p.oi_chg_pct || 0, comb = p.fut_oi_chg_pct_combined ?? null
   if (basis === 'near' && comb != null && Math.abs(near) >= 5 && Math.sign(near) !== Math.sign(comb)) return null // Pulse shows "Rollover"
   const oi = basis === 'combined' && comb != null ? comb : near
-  return Math.abs(oi) >= 2 ? { signal: p.signal, oi } : null
+  return { signal: p.signal, oi }
 }
 interface Row {
   symbol: string; is_index: boolean; cmp: number

@@ -1025,7 +1025,15 @@ export default function PositionalIntelligence() {
 
         {data.rollover_week && (
           <div className="text-xs text-amber-300/90 bg-amber-900/20 border border-amber-800/40 rounded-lg px-3 py-2">
-            Rollover week: traders are moving positions from the near to the next month, so OI here is shown near + next month combined to avoid misleading drops.
+            {(() => {
+              // Dec 23 2026: on expiry-week trading days, live near-month OI only comes down in NSE's evening file, so near + next reads too high until then.
+              const ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
+              const mins = ist.getHours() * 60 + ist.getMinutes()
+              const provisional = ist.getDay() >= 1 && ist.getDay() <= 5 && mins >= 555 && mins < 1170
+              return provisional
+                ? 'Expiry week: live futures OI reads too high during the day because of rollover. Please wait for the final numbers after about 7:30 pm.'
+                : 'Rollover week: traders are moving positions from the near to the next month, so OI here is shown near + next month combined to avoid misleading drops.'
+            })()}
           </div>
         )}
 

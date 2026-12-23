@@ -83,6 +83,7 @@ interface VolStock {
 interface PIData {
   date: string
   rollover_week?: boolean
+  expiry_hold?: boolean   // today's futures OI is not final yet, so `date` is the last confirmed day
   expiry: string
   series_start: string
   total_trading_days: number
@@ -134,6 +135,8 @@ function cprTrendColor(trend: string | null) {
 function fmt(n: number, dec = 2) {
   return n >= 0 ? `+${n.toFixed(dec)}%` : `${n.toFixed(dec)}%`
 }
+
+const dayLabel = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 
 function fmtCmp(n: number) {
   return n >= 1000 ? n.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : n.toFixed(2)
@@ -1025,15 +1028,9 @@ export default function PositionalIntelligence() {
 
         {data.rollover_week && (
           <div className="text-xs text-amber-300/90 bg-amber-900/20 border border-amber-800/40 rounded-lg px-3 py-2">
-            {(() => {
-              // Dec 23 2026: on expiry-week trading days, live near-month OI only comes down in NSE's evening file, so near + next reads too high until then.
-              const ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
-              const mins = ist.getHours() * 60 + ist.getMinutes()
-              const provisional = ist.getDay() >= 1 && ist.getDay() <= 5 && mins >= 555 && mins < 1170
-              return provisional
-                ? 'Expiry week: live futures OI reads too high during the day because of rollover. Please wait for the final numbers after about 7:30 pm.'
-                : 'Rollover week: traders are moving positions from the near to the next month, so OI here is shown near + next month combined to avoid misleading drops.'
-            })()}
+            {data.expiry_hold
+              ? `Expiry week: these are the confirmed numbers of ${dayLabel(data.date)}. Live futures OI reads too high during the day because of rollover. The next final numbers come after about 7:30 pm.`
+              : 'Rollover week: traders are moving positions from the near to the next month, so OI here is shown near + next month combined to avoid misleading drops.'}
           </div>
         )}
 
@@ -1041,7 +1038,7 @@ export default function PositionalIntelligence() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
             { label: 'Active Conviction', val: s.active_conviction, color: 'text-orange-400', sub: '2+ consecutive days' },
-            { label: 'Stealth Buildup',   val: s.stealth_buildup,   color: 'text-amber-400',  sub: "Today's alerts" },
+            { label: 'Stealth Buildup',   val: s.stealth_buildup,   color: 'text-amber-400',  sub: data.expiry_hold ? `As of ${dayLabel(data.date)}` : "Today's alerts" },
             { label: 'Vol Breakout',      val: s.vol_breakout,      color: 'text-sky-400',    sub: 'Volume surge signals' },
             { label: 'Series Buildup',    val: s.series_buildup,    color: 'text-emerald-400',sub: '60%+ consistent' },
           ].map(item => (
@@ -1055,7 +1052,7 @@ export default function PositionalIntelligence() {
 
         {/* Market bias strip */}
         <div className="flex items-center gap-4 px-4 py-3 bg-gray-900/40 border border-gray-800 rounded-xl text-sm">
-          <span className="text-gray-400">Market Bias today:</span>
+          <span className="text-gray-400">Market Bias {data.expiry_hold ? `on ${dayLabel(data.date)}` : 'today'}:</span>
           <span className="text-emerald-400 font-bold">{s.long_bias} Long</span>
           <span className="text-gray-600">·</span>
           <span className="text-red-400 font-bold">{s.short_bias} Short</span>
@@ -1113,7 +1110,7 @@ export default function PositionalIntelligence() {
             emoji="🕵️"
             title="Stealth + Volume Alerts"
             count={(wideStealth && data.stealth_all ? stealthShown.length : stealthCards.length) + volShown.length}
-            subtitle="Today's stealth accumulation and volume-backed breakout signals"
+            subtitle={data.expiry_hold ? `Stealth accumulation and volume-backed breakout signals of ${dayLabel(data.date)}` : "Today's stealth accumulation and volume-backed breakout signals"}
             color="bg-amber-900/50 text-amber-300"
           />
           {(wideStealth && data.stealth_all ? stealthShown.length : stealthCards.length) === 0 && volShown.length === 0 ? (

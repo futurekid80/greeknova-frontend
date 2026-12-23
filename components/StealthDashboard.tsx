@@ -157,7 +157,7 @@ function Slider({ label, value, steps, fmt, onIdx, active = true, icon }: {
 export const liveGreeksKey = (h: any) => `${h?.symbol}|${String(h?.expiry ?? '').slice(0, 10)}|${Number(h?.strike ?? 0).toFixed(2)}|${h?.option_type}`
 
 export default function StealthDashboard({
-  hits, loading, error, emptyHint, onDownload, unclearKeys, initialSort, showSince, foldSliders, adxDirs, greeks,
+  hits, loading, error, emptyHint, onDownload, unclearKeys, initialSort, showSince, foldSliders, adxDirs, greeks, pickSymbol,
 }: {
   hits: DashHit[]
   loading: boolean
@@ -166,6 +166,7 @@ export default function StealthDashboard({
   onDownload: (rows: DashHit[]) => void
   unclearKeys?: Set<string> | null
   initialSort?: 'move' | 'pct' | 'oi' | 'money' | 'chain'
+  pickSymbol?: { sym: string; n: number } | null  // Dec 23 2026: a stock tapped in the panels above the table
   showSince?: boolean
   adxDirs?: AdxDirs
   foldSliders?: boolean
@@ -195,6 +196,10 @@ export default function StealthDashboard({
     setF({ ...BASE, ...p.f }); setPreset(id); setPage(1)
   }
   const reset = () => { setF({ ...BASE }); setPreset(''); setPage(1) }
+  useEffect(() => {
+    if (pickSymbol) upd({ search: pickSymbol.sym })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickSymbol?.n])
 
   const expiries = useMemo(() => Array.from(new Set(hits.map(h => h.expiry).filter((e): e is string => !!e))).sort(), [hits])
 

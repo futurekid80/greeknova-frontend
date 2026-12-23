@@ -178,7 +178,7 @@ export default function StealthStocksDashboard({
         <div className={tile}>
           <p className={lab}>AVG FUT OI RISE</p>
           <p className="text-2xl font-black text-emerald-400 mt-1">+{avgOI.toFixed(1)}%</p>
-          <p className="text-[10px] text-gray-500">near-month futures</p>
+          <p className="text-[10px] text-gray-500">{rows.some(r => r.near_month_oi_chg != null) ? 'near + next month futures' : 'near-month futures'}</p>
         </div>
         <div className={tile}>
           <p className={lab}>AVG PRICE MOVE</p>

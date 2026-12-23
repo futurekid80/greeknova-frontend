@@ -241,7 +241,25 @@ export default function StrikeStealthBuildup() {
   // Nov 3 2026: simplified page is the default (?v=old for the legacy layout): opens on Saved today / Day / Best of the day / latest scan, advanced filters tucked away.
   const [simple, setSimple] = useState(true)
   const [advOpen, setAdvOpen] = useState(false)
-  const [biasOpen, setBiasOpen] = useState(false) // Bias chips start folded while the shortlist is on, so the table comes first
+  // Dec 23 2026: both panels fold and remember it on this device. "Where the money is" starts open, Bias starts folded.
+  const [biasOpen, setBiasOpen] = useState(false)
+  const [moneyOpen, setMoneyOpen] = useState(true)
+  const [openSector, setOpenSector] = useState<string | null>(null)
+  const [biasSel, setBiasSel] = useState<string | null>(null)
+  const [pickSym, setPickSym] = useState<{ sym: string; n: number } | null>(null)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('gn_ss_money') === '0') setMoneyOpen(false)
+      if (localStorage.getItem('gn_ss_bias') === '1') setBiasOpen(true)
+    } catch {}
+  }, [])
+  const fold = (k: 'money' | 'bias') => {
+    const next = !(k === 'money' ? moneyOpen : biasOpen)
+    if (k === 'money') setMoneyOpen(next); else setBiasOpen(next)
+    try { localStorage.setItem(`gn_ss_${k}`, next ? '1' : '0') } catch {}
+  }
+  const toStrikes = () => setTimeout(() => { try { document.getElementById('ss-strikes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) } catch {} }, 60)
+  const pickStock = (sym: string, go: boolean) => { setSearch(sym); setPickSym(v => ({ sym, n: (v?.n || 0) + 1 })); if (go) { setSectorFilter('all'); toStrikes() } }
   // Nov 28 2026 PREVIEW (?v=greeks): three extra reads per saved EOD hit from the option's Greeks -- size in rupees,
   // whether the stock's IV is cheap or rich for itself, and the move a buyer needs. Preview only; nothing else changes.
   const [greeksOn, setGreeksOn] = useState(false)
@@ -439,7 +457,12 @@ export default function StrikeStealthBuildup() {
   // Dec 7 2026 (preview ?v=sectors): where the money is, by sector. Added OI valued as if held in the stock
   // (the same "Size" rupee figure as the Greeks notes), summed per sector and split into the four kinds.
   // Stocks only (index sizes are not shown), unclear labels left out, banks counted as "Banks".
-  type SecRow = { name: string; total: number; pw: number; cw: number; pb: number; cb: number; syms: Record<string, number> }
+  type Split = { total: number; pw: number; cw: number; pb: number; cb: number }
+  type SecRow = Split & { name: string; syms: Record<string, Split> }
+  const leadOf = (v: Split) => {
+    const k = ([['Put Writing', v.pw], ['Call Writing', v.cw], ['Put Buying', v.pb], ['Call Buying', v.cb]] as [string, number][]).sort((a, b) => b[1] - a[1])
+    return v.total <= 0 ? '' : k[0][1] >= v.total * 0.999 ? k[0][0] : k[0][1] / v.total >= 0.5 ? `mostly ${k[0][0]}` : `mixed, led by ${k[0][0]}`
+  }
   const sectorRows: SecRow[] = (() => {
     if (!sectorStrip) return []
     const m = new Map<string, SecRow>()
@@ -453,10 +476,9 @@ export default function StrikeStealthBuildup() {
       const name = BANKS_GROUP.has(h.symbol) ? 'Banks' : (sectorOf(h.symbol) === 'Financial Services' ? 'Financials (non-bank)' : sectorOf(h.symbol))
       if (!name) continue
       const r = m.get(name) ?? { name, total: 0, pw: 0, cw: 0, pb: 0, cb: 0, syms: {} }
-      r.total += v
-      r.syms[h.symbol] = (r.syms[h.symbol] || 0) + v
-      if (h.activity === 'WRITING') { if (h.option_type === 'PE') r.pw += v; else r.cw += v }
-      else { if (h.option_type === 'CE') r.cb += v; else r.pb += v }
+      const y = (r.syms[h.symbol] ||= { total: 0, pw: 0, cw: 0, pb: 0, cb: 0 })
+      const kind = h.activity === 'WRITING' ? (h.option_type === 'PE' ? 'pw' : 'cw') : (h.option_type === 'CE' ? 'cb' : 'pb')
+      for (const t of [r, y]) { t.total += v; t[kind] += v }
       m.set(name, r)
     }
     return Array.from(m.values()).sort((a, b) => b.total - a.total).slice(0, 6)
@@ -676,66 +698,100 @@ export default function StrikeStealthBuildup() {
         )}
 
         {sectorStrip && sectorRows.length > 0 && (
-          <div className="mb-5 p-4 rounded-xl border border-gray-800 bg-gray-900/30">
-            <p className="text-xs font-bold text-gray-300 mb-1">🏭 Sector activity · where the money is</p>
-            <p className="text-[11px] text-gray-500 mb-3">
-              Added open interest by sector, valued as if held in the stock, top sectors only (stocks, not indices). Describes where positions were added, not a view. Tap a sector to see its strikes.
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {sectorRows.map(r => {
-                const kinds: [string, number][] = [['Put Writing', r.pw], ['Call Writing', r.cw], ['Put Buying', r.pb], ['Call Buying', r.cb]]
-                kinds.sort((a, b) => b[1] - a[1])
-                const share = r.total > 0 ? kinds[0][1] / r.total : 0
-                const lead = share >= 0.5 ? `mostly ${kinds[0][0]} (${Math.round(share * 100)}%)` : `mixed, led by ${kinds[0][0]}`
-                const symList = Object.entries(r.syms).sort((a, b) => b[1] - a[1])
-                const topShare = r.total > 0 ? symList[0][1] / r.total : 0
-                const spread = symList.length === 1
-                  ? `1 stock (${symList[0][0]})`
-                  : `${symList.length} stocks · biggest ${symList[0][0]} (${Math.round(topShare * 100)}%)`
-                return (
-                  <button key={r.name} onClick={() => setSectorFilter(r.name === 'Financials (non-bank)' ? 'Financial Services' : r.name)}
-                    className="text-left rounded-lg border border-gray-800 bg-gray-950/40 px-3 py-2 hover:border-cyan-700/60">
-                    <p className="text-sm font-bold text-white">{r.name} <span className="text-amber-300 font-semibold">· {secRs(r.total)}</span></p>
-                    <p className="text-[11px] text-gray-400 mt-0.5">{lead}</p>
-                    <p className="text-[11px] text-gray-500">{spread}</p>
-                  </button>
-                )
-              })}
-            </div>
+          <div className="mb-5 rounded-xl border border-gray-800 bg-gray-900/30">
+            <button onClick={() => fold('money')} aria-expanded={moneyOpen} className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left">
+              <span className="text-xs font-bold text-gray-300">🏭 Where the money is</span>
+              <span className="text-[11px] text-cyan-400">{moneyOpen ? '▾ Hide' : `▸ Show ${sectorRows.length} sectors`}</span>
+            </button>
+            {moneyOpen && (
+              <div className="px-4 pb-4">
+                <p className="text-[11px] text-gray-500 mb-2">
+                  Added open interest by sector, valued as if held in the stock (stocks, not indices). Describes where positions were added, not a view. Tap a sector to see its stocks.
+                </p>
+                <div className="divide-y divide-gray-800/70">
+                  {sectorRows.map(r => {
+                    const isOpen = openSector === r.name
+                    const list = Object.entries(r.syms).sort((x, y) => y[1].total - x[1].total)
+                    return (
+                      <div key={r.name}>
+                        <button onClick={() => setOpenSector(isOpen ? null : r.name)} aria-expanded={isOpen} className="w-full text-left py-2.5 group">
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className="text-sm font-semibold text-gray-100 group-hover:text-white min-w-0 truncate"><span className="text-gray-600 text-[10px] mr-1.5">{isOpen ? '▾' : '▸'}</span>{r.name} <span className="text-[11px] font-normal text-gray-500">{list.length} stock{list.length > 1 ? 's' : ''}</span></span>
+                            <span className="text-sm font-bold text-amber-300 tabular-nums whitespace-nowrap">{secRs(r.total)}</span>
+                          </span>
+                          <span className="block h-1 mt-1.5 rounded-full bg-gray-800 overflow-hidden"><span className="block h-full rounded-full bg-amber-400/70" style={{ width: `${Math.max(2, (r.total / sectorRows[0].total) * 100)}%` }} /></span>
+                        </button>
+                        {isOpen && (
+                          <div className="pb-3 pl-4">
+                            {list.map(([sym, v]) => (
+                              <button key={sym} onClick={() => pickStock(sym, true)} className="w-full flex flex-wrap items-baseline gap-x-2 py-1.5 text-left text-xs hover:bg-gray-800/40 rounded px-2">
+                                <span className="font-bold text-white">{sym}</span>
+                                <span className="text-amber-300/90 tabular-nums">· {secRs(v.total)}</span>
+                                <span className="text-gray-400">· {leadOf(v)}</span>
+                              </button>
+                            ))}
+                            <button onClick={() => { pickStock('', false); setSectorFilter(r.name === 'Financials (non-bank)' ? 'Financial Services' : r.name); toStrikes() }}
+                              className="mt-1 px-2 text-[11px] text-cyan-400 hover:text-cyan-300">See all {r.name} strikes →</button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {biasRows.length > 0 && (
-          <div className="mb-5 p-4 rounded-xl border border-gray-800 bg-gray-900/30">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-gray-300 mb-1">🧭 Bias by symbol{shortlist ? ' · based on shortlist' : ''}</p>
-              {shortlist && <button onClick={() => setBiasOpen(v => !v)} className="text-[11px] text-cyan-400 hover:text-cyan-300">{biasOpen ? '▾ Hide' : `▸ Show ${biasRows.length} symbols`}</button>}
-            </div>
-            <div className={shortlist && !biasOpen ? 'hidden' : ''}>
-            <p className="text-[11px] text-gray-500 mb-3">
-              Bullish = Call Buying + Put Writing · Bearish = Put Buying + Call Writing. ✓ Confirmed = both kinds agree on the same symbol.
-              Tap a symbol to see its strikes. {mixedCount > 0 ? `${mixedCount} symbol${mixedCount > 1 ? 's' : ''} with signs on both sides (range/mixed) not shown.` : ''}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {biasRows.slice(0, 24).map(r => (
-                <button key={r.symbol} onClick={() => setSearch(r.symbol)}
-                  className={`text-left text-[11px] border rounded-lg px-2.5 py-1.5 ${
-                    r.dir === 'BULLISH' ? 'text-emerald-300 border-emerald-700/50 bg-emerald-950/20' : 'text-rose-300 border-rose-700/50 bg-rose-950/20'
-                  }`}>
-                  <span className="font-bold text-white">{r.symbol}</span>{' '}
-                  {r.dir === 'BULLISH' ? '▲ Bullish' : '▼ Bearish'}{r.confirmed ? ' ✓' : ''}
-                  <span className="text-gray-400">
-                    {' · '}{r.dir === 'BULLISH'
-                      ? [r.cb ? `${r.cb} Call Buying` : '', r.pw ? `${r.pw} Put Writing` : ''].filter(Boolean).join(' + ')
-                      : [r.pb ? `${r.pb} Put Buying` : '', r.cw ? `${r.cw} Call Writing` : ''].filter(Boolean).join(' + ')}
-                  </span>
-                </button>
-              ))}
-            </div>
-            </div>
+          <div className="mb-5 rounded-xl border border-gray-800 bg-gray-900/30">
+            <button onClick={() => fold('bias')} aria-expanded={biasOpen} className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left">
+              <span className="text-xs font-bold text-gray-300">🧭 Bias by symbol{shortlist ? ' · based on shortlist' : ''}
+                <span className="font-normal text-gray-500"> · <span className="text-emerald-300">{biasRows.filter(r => r.dir === 'BULLISH').length} bullish</span> · <span className="text-rose-300">{biasRows.filter(r => r.dir === 'BEARISH').length} bearish</span></span>
+              </span>
+              <span className="text-[11px] text-cyan-400 whitespace-nowrap">{biasOpen ? '▾ Hide' : '▸ Show'}</span>
+            </button>
+            {biasOpen && (
+              <div className="px-4 pb-4">
+                <p className="text-[11px] text-gray-500 mb-3">
+                  Bullish = Call Buying + Put Writing · Bearish = Put Buying + Call Writing. ✓ Confirmed = both kinds agree on the same symbol.
+                  Tap a symbol to see its strikes. {mixedCount > 0 ? `${mixedCount} symbol${mixedCount > 1 ? 's' : ''} with signs on both sides (range/mixed) not shown.` : ''}
+                </p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {(['BULLISH', 'BEARISH'] as const).map(dir => {
+                    const list = biasRows.filter(r => r.dir === dir)
+                    const sel = list.find(r => r.symbol === biasSel)
+                    const up = dir === 'BULLISH'
+                    return (
+                      <div key={dir} className="min-w-0">
+                        <p className={`text-[11px] font-bold mb-2 ${up ? 'text-emerald-300' : 'text-rose-300'}`}>{up ? '▲ Bullish' : '▼ Bearish'} · {list.length}</p>
+                        {list.length === 0 && <p className="text-[11px] text-gray-600">None right now</p>}
+                        <div className="flex flex-wrap gap-1.5">
+                          {list.map(r => (
+                            <button key={r.symbol} aria-pressed={biasSel === r.symbol}
+                              onClick={() => { if (biasSel === r.symbol) { setBiasSel(null); pickStock('', false) } else { setBiasSel(r.symbol); pickStock(r.symbol, false) } }}
+                              className={`text-[11px] font-bold border rounded-md px-2 py-1 text-gray-100 ${up ? 'border-emerald-700/50 bg-emerald-950/20' : 'border-rose-700/50 bg-rose-950/20'} ${biasSel === r.symbol ? (up ? 'ring-1 ring-emerald-400' : 'ring-1 ring-rose-400') : ''}`}>
+                              {r.symbol}{r.confirmed ? <span className={up ? 'text-emerald-300' : 'text-rose-300'}> ✓</span> : ''}
+                            </button>
+                          ))}
+                        </div>
+                        {sel && (
+                          <p className="text-[11px] text-gray-300 mt-2"><b className="text-white">{sel.symbol}</b> · {up
+                            ? [sel.cb ? `${sel.cb} Call Buying` : '', sel.pw ? `${sel.pw} Put Writing` : ''].filter(Boolean).join(' + ')
+                            : [sel.pb ? `${sel.pb} Put Buying` : '', sel.cw ? `${sel.cw} Call Writing` : ''].filter(Boolean).join(' + ')}
+                            <button onClick={toStrikes} className="ml-2 text-cyan-400 hover:text-cyan-300">See strikes ↓</button>
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
+        <div id="ss-strikes" className="scroll-mt-20" />
         {layout === 'dashboard' && (
           <>
           {adjMode && (
@@ -750,6 +806,7 @@ export default function StrikeStealthBuildup() {
             initialSort={shortlist ? 'money' : undefined}
             hits={((shortlist ? shortlistRows.map((h: any) => (intraday[h.tradingsymbol] ? { ...h, ...intraday[h.tradingsymbol] } : h)) : allHits.filter(h => freshOk(h))) as any[]).filter((h: any) => instrumentFilter === 'all' || (instrumentFilter === 'index' ? INDICES.includes(h.symbol) : !INDICES.includes(h.symbol))) as any}
             showSince={shortlist}
+            pickSymbol={pickSym}
             adxDirs={adxDirs}
             foldSliders={prev}
             greeks={greeksOn ? gk : null}

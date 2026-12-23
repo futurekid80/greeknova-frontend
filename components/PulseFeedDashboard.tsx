@@ -6,6 +6,7 @@
 // nothing new on the server. Replaces the old five-tab list (kept behind
 // ?v=old on the page until Manish signs off).
 import { useEffect, useMemo, useState } from 'react'
+import ExpiryWeekNote from '@/components/ExpiryWeekNote'
 import { labelUnclear } from '@/lib/stealthLabel'
 import { Download, RotateCcw, Search } from 'lucide-react'
 
@@ -338,6 +339,7 @@ export default function PulseFeedDashboard({
 
   return (
     <div className="space-y-4">
+      <ExpiryWeekNote shownDate={asOf?.date} />
       {/* How to use */}
       <div className="rounded-xl border border-indigo-800/50 bg-indigo-950/20">
         <button onClick={toggleHow} className="w-full flex items-center justify-between px-4 py-3 text-left">

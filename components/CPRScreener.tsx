@@ -3,6 +3,7 @@
 // One row per stock, with Daily / Weekly / Monthly CPR side by side, so a stock that is
 // narrow only on the weekly CPR (e.g. BHEL) shows up without switching timeframes.
 import Navbar from '@/components/Navbar'
+import ExpiryWeekNote from '@/components/ExpiryWeekNote'
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { RefreshCw, ExternalLink } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -16,11 +17,21 @@ interface TFRow {
   cpr_position: string; cpr_trend: string; trend_label: string
 }
 interface OISignal { signal_type: string; bias: string; option_type: string; strike: number; score: number }
+// Dec 23 2026: futures buildup, read from the same feed and with the same rule as Pulse's Long / Short Buildup
+interface FutBuild { signal: 'LONG_BUILDUP' | 'SHORT_BUILDUP'; oi: number }
+function futBuildup(p: any, basis: 'near' | 'combined'): FutBuild | null {
+  if (p?.signal !== 'LONG_BUILDUP' && p?.signal !== 'SHORT_BUILDUP') return null
+  const near = p.oi_chg_pct || 0, comb = p.fut_oi_chg_pct_combined ?? null
+  if (basis === 'near' && comb != null && Math.abs(near) >= 5 && Math.sign(near) !== Math.sign(comb)) return null // Pulse shows "Rollover"
+  const oi = basis === 'combined' && comb != null ? comb : near
+  return Math.abs(oi) >= 2 ? { signal: p.signal, oi } : null
+}
 interface Row {
   symbol: string; is_index: boolean; cmp: number
   tf: Partial<Record<TF, TFRow>>
   is_virgin: boolean; confluence: boolean
   best_signal: OISignal | null
+  fut?: FutBuild | null
 }
 
 const SIGNAL_ICONS: Record<string, string> = {
@@ -78,16 +89,19 @@ export default function CPRScreener() {
   const [trend, setTrend] = useState<'all' | 'ASCENDING' | 'DESCENDING' | 'SIDEWAYS'>('all')
   const [virginOnly, setVirginOnly] = useState(false)
   const [oiOnly, setOiOnly] = useState(false)
+  const [build, setBuild] = useState<'all' | 'LONG_BUILDUP' | 'SHORT_BUILDUP'>('all')
+  const [futDate, setFutDate] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<'squeeze' | TF>('squeeze')
   const [view, setView] = useState<'list' | 'map'>('list')
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [d, w, m] = await Promise.all([
+      const [d, w, m, p] = await Promise.all([
         fetch(`${API}/cpr-scanner`).then(r => r.json()).catch(() => null),
         fetch(`${API}/cpr-scanner-timeframe?timeframe=weekly`).then(r => r.json()).catch(() => null),
         fetch(`${API}/cpr-scanner-timeframe?timeframe=monthly`).then(r => r.json()).catch(() => null),
+        fetch(`${API}/oi-pulse`).then(r => r.json()).catch(() => null),
       ])
       const map: Record<string, Row> = {}
       const add = (k: TF, list: any[] | undefined) => {
@@ -106,6 +120,10 @@ export default function CPRScreener() {
         }
       }
       add('D', d?.data); add('W', w?.data); add('M', m?.data)
+      let basis: 'near' | 'combined' = 'combined' // same choice as "OI basis" on Pulse
+      try { if (localStorage.getItem('gn_oi_basis') === 'near') basis = 'near' } catch {}
+      for (const x of p?.items || []) if (map[x.symbol]) map[x.symbol].fut = futBuildup(x, basis)
+      setFutDate(p?.active_date || null)
       setRows(Object.values(map))
       setAsOf({ D: d?.trade_date, W: w?.trade_date, M: m?.trade_date })
       setStale(!!d?.is_stale)
@@ -137,6 +155,7 @@ export default function CPRScreener() {
       .filter(r => trend === 'all' || r.tf.D?.cpr_trend === trend)
       .filter(r => !virginOnly || r.is_virgin)
       .filter(r => !oiOnly || !!r.best_signal)
+      .filter(r => build === 'all' || r.fut?.signal === build)
     const w = (r: Row, k: TF) => r.tf[k]?.width_pct ?? 999
     f.sort((a, b) => {
       if (sortBy !== 'squeeze') return w(a, sortBy) - w(b, sortBy)
@@ -144,7 +163,7 @@ export default function CPRScreener() {
       return d !== 0 ? d : minNarrowWidth(a) - minNarrowWidth(b)
     })
     return f
-  }, [rows, search, narrowOn, pos, kind, trend, virginOnly, oiOnly, sortBy])
+  }, [rows, search, narrowOn, pos, kind, trend, virginOnly, oiOnly, build, sortBy])
 
   const pill = (on: boolean) =>
     `px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${on ? 'bg-white text-gray-900 border-white' : 'bg-gray-900/40 text-gray-400 border-gray-800 hover:text-white'}`
@@ -244,10 +263,17 @@ export default function CPRScreener() {
           {(['all', 'stocks', 'index'] as const).map(f => (
             <button key={f} onClick={() => setKind(f)} className={`${pill(kind === f)} capitalize`}>{f === 'all' ? 'Stocks + Index' : f}</button>
           ))}
+          <div className="w-px h-5 bg-gray-800 mx-1" />
+          {(['LONG_BUILDUP', 'SHORT_BUILDUP'] as const).map(b => (
+            <button key={b} onClick={() => setBuild(v => (v === b ? 'all' : b))} className={pill(build === b)} title="Futures buildup, the same reading as on Pulse">
+              {b === 'LONG_BUILDUP' ? '🟢 Long Buildup' : '🔴 Short Buildup'}
+            </button>
+          ))}
           <button onClick={() => setMoreOpen(v => !v)} className="text-xs text-gray-500 hover:text-gray-300 ml-1">
             {moreOpen ? '▾' : '▸'} More filters
           </button>
         </div>
+        <ExpiryWeekNote shownDate={futDate} className="mb-3" />
         {moreOpen && (
           <div className="flex items-center gap-2 mb-3 flex-wrap bg-gray-900/30 border border-gray-800 rounded-xl p-3">
             {(['all', 'ASCENDING', 'DESCENDING', 'SIDEWAYS'] as const).map(f => (
@@ -257,7 +283,7 @@ export default function CPRScreener() {
             ))}
             <div className="w-px h-5 bg-gray-800 mx-1" />
             <button onClick={() => setVirginOnly(v => !v)} className={pill(virginOnly)}>🔵 Virgin daily CPR</button>
-            <button onClick={() => setOiOnly(v => !v)} className={pill(oiOnly)}>With an OI signal</button>
+            <button onClick={() => setOiOnly(v => !v)} className={pill(oiOnly)} title="Unusual activity at one option strike, not futures buildup">With an option-strike OI signal</button>
           </div>
         )}
 
@@ -345,7 +371,7 @@ export default function CPRScreener() {
                   <SortTh k="W" label="Weekly CPR" />
                   <SortTh k="M" label="Monthly CPR" />
                   <th className="text-xs font-semibold text-gray-500 px-3 py-3 text-left">Read</th>
-                  <th className="text-xs font-semibold text-gray-500 px-3 py-3 text-left">OI signal</th>
+                  <th className="text-xs font-semibold text-gray-500 px-3 py-3 text-left">OI signal<span className="block text-[10px] font-normal text-gray-600">futures · option strike</span></th>
                   <th className="text-xs font-semibold text-gray-500 px-3 py-3 text-center pr-5"> </th>
                 </tr>
               </thead>
@@ -368,6 +394,11 @@ export default function CPRScreener() {
                       <td className="px-3 py-3"><Cell t={r.tf.M} cmp={r.cmp} k="M" /></td>
                       <td className="px-3 py-3 text-[11px] text-gray-400 max-w-[220px]">{readNote(r) || <span className="text-gray-700">—</span>}</td>
                       <td className="px-3 py-3">
+                        {r.fut && (
+                          <p className={`text-xs font-bold whitespace-nowrap ${r.best_signal ? 'mb-1' : ''} ${r.fut.signal === 'LONG_BUILDUP' ? 'text-emerald-400' : 'text-red-400'}`}>
+                            {r.fut.signal === 'LONG_BUILDUP' ? '🟢 Long Buildup' : '🔴 Short Buildup'} <span className="font-normal text-gray-500">fut OI {r.fut.oi > 0 ? '+' : ''}{r.fut.oi.toFixed(1)}%</span>
+                          </p>
+                        )}
                         {r.best_signal ? (
                           <div className="text-xs">
                             <span>{SIGNAL_ICONS[r.best_signal.signal_type] || '👁️'} </span>
@@ -376,7 +407,7 @@ export default function CPRScreener() {
                             </span>
                             <p className="text-[10px] text-gray-500 mt-0.5">{r.best_signal.strike.toLocaleString()} {r.best_signal.option_type}</p>
                           </div>
-                        ) : <span className="text-xs text-gray-700">—</span>}
+                        ) : r.fut ? null : <span className="text-xs text-gray-700">—</span>}
                       </td>
                       <td className="px-3 py-3 text-center pr-5">
                         <button onClick={() => router.push(`/stock/${r.symbol}`)}

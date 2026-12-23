@@ -157,7 +157,7 @@ function Slider({ label, value, steps, fmt, onIdx, active = true, icon }: {
 export const liveGreeksKey = (h: any) => `${h?.symbol}|${String(h?.expiry ?? '').slice(0, 10)}|${Number(h?.strike ?? 0).toFixed(2)}|${h?.option_type}`
 
 export default function StealthDashboard({
-  hits, loading, error, emptyHint, onDownload, unclearKeys, initialSort, showSince, foldSliders, adxDirs, greeks, pickSymbol,
+  hits, loading, error, emptyHint, onDownload, unclearKeys, initialSort, showSince, foldSliders, adxDirs, greeks, pickSymbol, latestCmp,
 }: {
   hits: DashHit[]
   loading: boolean
@@ -166,6 +166,7 @@ export default function StealthDashboard({
   onDownload: (rows: DashHit[]) => void
   unclearKeys?: Set<string> | null
   initialSort?: 'move' | 'pct' | 'oi' | 'money' | 'chain'
+  latestCmp?: Record<string, number>  // Dec 23 2026 (member ask, Vedanngg): newest stock / index price, the same on every row
   pickSymbol?: { sym: string; n: number } | null  // Dec 23 2026: a stock tapped in the panels above the table
   showSince?: boolean
   adxDirs?: AdxDirs
@@ -588,7 +589,7 @@ export default function StealthDashboard({
                 <th className="px-3 py-2"><button onClick={() => { setSort('symbol'); setPage(1) }} title="Sort A to Z by symbol" className={`uppercase tracking-wide hover:text-white ${sort === 'symbol' ? 'text-white' : ''}`}>Symbol{sort === 'symbol' ? ' ↑' : ''}</button></th><th className="px-2 py-2 text-right">Strike</th><th className="px-2 py-2">Type</th>
                 <th className="px-2 py-2">Moneyness</th><th className="px-2 py-2" title="How is this decided? OI must be rising. EOD window: judged on implied volatility versus yesterday's official close — IV down = Writing, IV up = Buying, within about 3% = Quiet, so the stock's move and time decay don't count. Other windows: premium up 1%+ = Buying, down 1%+ = Writing. Inferred, not seen in actual trades.">Activity <span className="text-gray-500 cursor-help">ⓘ</span></th><th className="px-2 py-2 text-right">OI% Increase</th>
                 <th className="px-2 py-2 text-right">New OI</th><th className="px-2 py-2 text-right bg-emerald-950/20">Premium % Move</th>
-                <th className="px-2 py-2 text-right" title="Last traded prices: the previous session's last reading vs now. Kite's own close for options is an average of the last 30 minutes, so its % change can differ.">Old → New Prem <span className="text-gray-500 cursor-help">ⓘ</span></th><th className="px-2 py-2 text-right">CMP</th><th className="px-2 py-2">Tier</th>{greeks && <th className="px-2 py-2" title="Size, option cost and the move needed, read from the option's Greeks (preview)">Greeks read</th>}
+                <th className="px-2 py-2 text-right" title="Last traded prices: the previous session's last reading vs now. Kite's own close for options is an average of the last 30 minutes, so its % change can differ.">Old → New Prem <span className="text-gray-500 cursor-help">ⓘ</span></th><th className="px-2 py-2 text-right" title="Latest stock or index price, the same on every row. A row marked 'as of' an earlier time also shows the price at that time, because its open interest and premium belong to it.">CMP</th><th className="px-2 py-2">Tier</th>{greeks && <th className="px-2 py-2" title="Size, option cost and the move needed, read from the option's Greeks (preview)">Greeks read</th>}
               </tr>
             </thead>
             <tbody>
@@ -687,7 +688,14 @@ export default function StealthDashboard({
                       )}
                     </td>
                     <td className="px-2 py-2 text-right text-gray-400">{inr(h.old_premium)} → <b className="text-white">{inr(h.new_premium)}</b></td>
-                    <td className="px-2 py-2 text-right text-gray-200">{inr(h.cmp)}</td>
+                    <td className="px-2 py-2 text-right text-gray-200">{(() => {
+                      const now = latestCmp?.[h.symbol] ?? h.cmp
+                      const old = h.freshness === 'Seen Earlier Today' && !!h.last_seen && !h.close_refreshed_at && h.cmp != null && now != null && Math.abs(Number(now) - Number(h.cmp)) > 0.005
+                      return (<>
+                        {inr(now)}
+                        {old && <div className="text-[10px] text-amber-500/80 whitespace-nowrap" title="Price when this strike last qualified. This row's open interest, premium and moneyness are from the same time.">{inr(h.cmp)} at {new Date(h.last_seen as string).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '').toLowerCase()}</div>}
+                      </>)
+                    })()}</td>
                     <td className="px-2 py-2">
                       <Chip cls={TIER_CHIP[h.tier]}>{h.tier}</Chip>
                       {(h as any).best_tier && (h as any).best_tier !== h.tier && (

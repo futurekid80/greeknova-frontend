@@ -290,6 +290,20 @@ export default function StrikeStealthBuildup() {
     else { adjRef.current = true; setAdjMode(true); setView('live'); setTimeWindow('eod'); setBestOfDay(false) }
   }
   const [shortlist, setShortlist] = useState(false) // Nov 7 2026: Buyer's shortlist toggle (off by default)
+  // Dec 23 2026: newest price per stock / index, used only when every saved row of that symbol is from earlier in the day
+  const [feedCmp, setFeedCmp] = useState<Record<string, number>>({})
+  useEffect(() => {
+    let off = false
+    const go = () => fetch(`${API}/cpr-scanner`).then(r => (r.ok ? r.json() : null)).then(j => {
+      if (off || !Array.isArray(j?.data)) return
+      const m: Record<string, number> = {}
+      for (const x of j.data) { const c = Number(x.cmp); if (c > 0) m[x.symbol] = c }
+      setFeedCmp(m)
+    }).catch(() => {})
+    go()
+    const id = setInterval(go, 60 * 1000)
+    return () => { off = true; clearInterval(id) }
+  }, [])
   const [nbMode, setNbMode] = useState(false) // Nov 7 2026 PREVIEW (?v=nb): neighbour-check for unclear labels
   // Nov 7 2026: day range + last-hour read for the shortlist rows only (saved view), fetched on demand.
   const [intraday, setIntraday] = useState<Record<string, any>>({})
@@ -509,6 +523,24 @@ export default function StrikeStealthBuildup() {
       confirmed: r.bull > 0 ? (r.cb > 0 && r.pw > 0) : (r.pb > 0 && r.cw > 0) }))
     .sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || Math.max(b.bull, b.bear) - Math.max(a.bull, a.bear))
   const mixedCount = biasAll.filter(r => r.bull > 0 && r.bear > 0).length
+
+  const latestCmp: Record<string, number> = (() => {
+    if (view !== 'saved') return {}
+    const best: Record<string, { t: string; c: number }> = {}
+    for (const h of rawHits) {
+      const frozen = h.freshness === 'Seen Earlier Today' && !(h as any).close_refreshed_at
+      if (frozen || h.cmp == null) continue
+      const t = String((h as any).close_refreshed_at || h.last_seen || '')
+      if (!best[h.symbol] || t > best[h.symbol].t) best[h.symbol] = { t, c: Number(h.cmp) }
+    }
+    // the live price feed is only for the same trading day: once a new session is on, yesterday's list keeps its own prices
+    const ist = new Date(Date.now() + 19800000)
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes(), wd = ist.getUTCDay()
+    const newSession = !!savedDate && savedDate < ist.toISOString().slice(0, 10) && wd >= 1 && wd <= 5 && mins >= 555
+    const out: Record<string, number> = newSession ? {} : { ...feedCmp }
+    for (const s of Object.keys(best)) out[s] = best[s].c
+    return out
+  })()
 
   const windowBlock = (
     <div className="flex items-center gap-2 mb-4">
@@ -807,6 +839,7 @@ export default function StrikeStealthBuildup() {
             hits={((shortlist ? shortlistRows.map((h: any) => (intraday[h.tradingsymbol] ? { ...h, ...intraday[h.tradingsymbol] } : h)) : allHits.filter(h => freshOk(h))) as any[]).filter((h: any) => instrumentFilter === 'all' || (instrumentFilter === 'index' ? INDICES.includes(h.symbol) : !INDICES.includes(h.symbol))) as any}
             showSince={shortlist}
             pickSymbol={pickSym}
+            latestCmp={latestCmp}
             adxDirs={adxDirs}
             foldSliders={prev}
             greeks={greeksOn ? gk : null}

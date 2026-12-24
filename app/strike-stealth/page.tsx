@@ -245,6 +245,7 @@ export default function StrikeStealthBuildup() {
   const [biasOpen, setBiasOpen] = useState(false)
   const [moneyOpen, setMoneyOpen] = useState(true)
   const [openSector, setOpenSector] = useState<string | null>(null)
+  const [allSectors, setAllSectors] = useState(false) // Dec 24 2026: top 4 first, tap to see every sector
   const [biasSel, setBiasSel] = useState<string | null>(null)
   const [pickSym, setPickSym] = useState<{ sym: string; n: number } | null>(null)
   useEffect(() => {
@@ -495,7 +496,7 @@ export default function StrikeStealthBuildup() {
       for (const t of [r, y]) { t.total += v; t[kind] += v }
       m.set(name, r)
     }
-    return Array.from(m.values()).sort((a, b) => b.total - a.total).slice(0, 6)
+    return Array.from(m.values()).sort((a, b) => b.total - a.total)
   })()
   const secRs = (n: number) => n >= 10000000 ? `₹${(n / 10000000).toFixed(1)} Cr` : `₹${(n / 100000).toFixed(1)} L`
 
@@ -741,7 +742,7 @@ export default function StrikeStealthBuildup() {
                   Added open interest by sector, valued as if held in the stock (stocks, not indices). Describes where positions were added, not a view. Tap a sector to see its stocks.
                 </p>
                 <div className="divide-y divide-gray-800/70">
-                  {sectorRows.map(r => {
+                  {(allSectors ? sectorRows : sectorRows.slice(0, 4)).map(r => {
                     const isOpen = openSector === r.name
                     const list = Object.entries(r.syms).sort((x, y) => y[1].total - x[1].total)
                     return (
@@ -770,6 +771,11 @@ export default function StrikeStealthBuildup() {
                     )
                   })}
                 </div>
+                {sectorRows.length > 4 && (
+                  <button onClick={() => setAllSectors(v => !v)} aria-expanded={allSectors} className="mt-2 text-xs font-semibold text-cyan-400 hover:text-cyan-300">
+                    {allSectors ? '▴ Show top 4 only' : `▾ See all ${sectorRows.length} sectors`}
+                  </button>
+                )}
               </div>
             )}
           </div>

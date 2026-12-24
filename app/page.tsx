@@ -474,7 +474,7 @@ function VolOIBreakout({ onSymbolClick }: { onSymbolClick: (sym: string) => void
             <h2 className="text-base font-black text-white">📊 Volume + OI Breakout</h2>
             {isEOD && (
               <span className="text-[10px] px-2 py-0.5 bg-gray-800 text-gray-400 border border-gray-700 rounded-full">
-                🌙 EOD Snapshot
+                🌙 EOD Snapshot{display?.date ? ` · ${new Date(display.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}
               </span>
             )}
             {isMarketOpen && !isEOD && !noSignalsYet && (
@@ -484,7 +484,7 @@ function VolOIBreakout({ onSymbolClick }: { onSymbolClick: (sym: string) => void
             )}
           </div>
           <p className="text-xs text-gray-500 mt-0.5">
-            Volume {'>'} 1.5× 5-day avg + OI building · {noSignalsYet ? 'scanning...' : `${display?.total || 0} qualifying today`}
+            Volume {'>'} 1.5× 5-day avg + OI building · {noSignalsYet ? 'scanning...' : `${display?.total || 0} qualifying${isEOD ? '' : ' today'}`}{isEOD && display?.oi_basis === 'near_next' ? ' · expiry week: near + next month OI together' : ''}
           </p>
         </div>
       </div>

@@ -14,6 +14,7 @@ interface Props {
   onSymbolClick?: (sym: string) => void
   loading?: boolean
   day?: string | null
+  reloadKey?: number  // Dec 25 2026: changes after Pulse reconnects, so these two feeds load again at once
 }
 
 function Card({ title, sub, right, children }: { title: string; sub?: string; right?: React.ReactNode; children: React.ReactNode }) {
@@ -41,7 +42,7 @@ function marketOpenIST() {
   } catch { return false }
 }
 
-export default function PulseNowStrip({ stocks, onSymbolClick, loading, day }: Props) {
+export default function PulseNowStrip({ stocks, onSymbolClick, loading, day, reloadKey }: Props) {
   const [stealth, setStealth] = useState<any[] | null>(null)
   const [alerts, setAlerts] = useState<any[] | null>(null)
 
@@ -52,7 +53,7 @@ export default function PulseNowStrip({ stocks, onSymbolClick, loading, day }: P
     run()
     const id = setInterval(() => { if (marketOpenIST() && document.visibilityState === 'visible') run() }, 60000)
     return () => { dead = true; clearInterval(id) }
-  }, [])
+  }, [reloadKey])
 
   // Alerts for the active trading day (the last session when the market is closed).
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function PulseNowStrip({ stocks, onSymbolClick, loading, day }: P
     run()
     const id = setInterval(() => { if (marketOpenIST() && document.visibilityState === 'visible') run() }, 60000)
     return () => { dead = true; clearInterval(id) }
-  }, [day])
+  }, [day, reloadKey])
 
   const eq = useMemo(() => (stocks || []).filter(s => !INDICES.includes(s.symbol)), [stocks])
 

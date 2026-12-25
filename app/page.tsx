@@ -14,6 +14,7 @@ import DiwaliVibe, { Diya } from '@/components/DiwaliVibe'
 import { XmasTree } from '@/components/ChristmasVibe'
 
 import { ALL_SYMBOLS as _CANON_SYMBOLS } from '@/lib/symbols'
+import { reconnectDelay } from '@/lib/reconnect'
 const API = 'https://api.greeknova.com'
 
 const ALL_SYMBOLS = _CANON_SYMBOLS
@@ -31,6 +32,12 @@ function fetchWithTimeout(url: string, ms = 8000): Promise<Response> {
   const controller = new AbortController()
   const t = setTimeout(() => controller.abort(), ms)
   return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(t))
+}
+
+// A server error (5xx) counts as "no answer", so it is tried again like a dropped connection.
+function answerOrThrow(r: Response) {
+  if (r.status >= 500) throw new Error('server error ' + r.status)
+  return r.json()
 }
 
 // Oct 10 2026: Pulse homepage's card row is deliberately the 3 most-liquid
@@ -985,6 +992,48 @@ export default function MarketPulse() {
   // up silently after one shot.
   const retryAttemptsRef = useRef(0)
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Dec 25 2026: a load that fails is tried again after ~3s, 4s, 6s, 9s and so on for about a minute, with a
+  // "Reconnecting…" note; only then does the error and Retry button show (lib/reconnect.ts has the timing).
+  const [reconnecting, setReconnecting] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)      // goes up after a recovery, so the small cards reload too
+  const failSinceRef = useRef(0)
+  const runRef = useRef(0)                            // only the newest load may decide "failed" or "recovered"
+  // 'ok' = data came; 'empty' = the server answered but has nothing yet (try again quietly); 'fail' = no answer
+  type LoadResult = 'ok' | 'empty' | 'fail'
+  function loadFinished(run: number, result: LoadResult) {
+    if (run !== runRef.current) return
+    if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null }
+    if (result === 'ok') {
+      if (failSinceRef.current) setReloadKey(k => k + 1)
+      failSinceRef.current = 0
+      retryAttemptsRef.current = 0
+      setReconnecting(false)
+      return
+    }
+    if (!failSinceRef.current) failSinceRef.current = Date.now()
+    const delay = reconnectDelay(retryAttemptsRef.current, Date.now() - failSinceRef.current, result === 'empty')
+    if (delay === null) {
+      failSinceRef.current = 0
+      retryAttemptsRef.current = 0
+      setReconnecting(false)
+      setFetchAttempted(true)
+      return
+    }
+    retryAttemptsRef.current += 1
+    setReconnecting(result === 'fail')
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null
+      if (document.visibilityState === 'visible') { fetchRef.current(); return }
+      // Hidden tab: do nothing until the member is back on it
+      const onShow = () => {
+        if (document.visibilityState !== 'visible') return
+        document.removeEventListener('visibilitychange', onShow)
+        if (run === runRef.current) { failSinceRef.current = 0; retryAttemptsRef.current = 0; fetchRef.current() }
+      }
+      document.addEventListener('visibilitychange', onShow)
+    }, delay)
+  }
+  useEffect(() => () => { if (retryTimerRef.current) clearTimeout(retryTimerRef.current) }, [])
   const [breadth, setBreadth] = useState({ bullish:0, bearish:0, neutral:0, total:0 })
 
   // Oct 14 2026: this used to run unconditionally on mount, so the cached
@@ -1121,6 +1170,8 @@ export default function MarketPulse() {
   // regardless of whether the other four succeeded.
   async function fetchData() {
     lastFetchRef.current = Date.now()
+    const run = ++runRef.current
+    if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null }
     setLoading(true)
     // Oct 14 2026: same reasoning as applyBreadthCache() above -- don't let
     // a cached, possibly-real CPR snapshot paint before we know there's a
@@ -1135,6 +1186,7 @@ export default function MarketPulse() {
         ({ data: { session } } = await getSessionCached())
       } catch {
         setLoading(false)
+        loadFinished(run, 'fail')
         return
       }
     }
@@ -1158,7 +1210,7 @@ export default function MarketPulse() {
       setUoaSignals(uoaJson?.signals || [])
     }).catch(e => console.error('uoa failed:', e))
 
-    fetchWithTimeout(`${API}/index-data`).then(r => r.json()).then(indexJson => {
+    const indexDone: Promise<LoadResult> = fetchWithTimeout(`${API}/index-data`).then(answerOrThrow).then(indexJson => {
       if (indexJson?.timestamp) {
         const ts = indexJson.timestamp
         // Nov 6 2026: backend sends a true UTC timestamp, so show it in IST (was labelled UTC, i.e. 5.5h behind)
@@ -1197,7 +1249,8 @@ export default function MarketPulse() {
         })
       }
       setFetchAttempted(true)
-    }).catch(e => { console.error('index-data failed:', e); setFetchAttempted(true) })
+      return indexJson?.timestamp ? 'ok' : 'empty'
+    }).catch(e => { console.error('index-data failed:', e); return 'fail' })
 
     try {
       // CPR / OI-pulse / 52-week-high enrich each other (CPR + 52wh data is
@@ -1205,7 +1258,7 @@ export default function MarketPulse() {
       // together -- but no longer wait on uoa/index-data above.
       const results = await Promise.allSettled([
         fetchWithTimeout(`${API}/cpr-scanner`).then(r => r.json()),
-        fetchWithTimeout(`${API}/oi-pulse`).then(r => r.json()),
+        fetchWithTimeout(`${API}/oi-pulse`).then(answerOrThrow),
         fetchWithTimeout(`${API}/52-week-high`).then(r => r.json()),
       ])
       const ok = (r: PromiseSettledResult<any>) => r.status === 'fulfilled' ? r.value : null
@@ -1218,10 +1271,17 @@ export default function MarketPulse() {
       const week52Map = Object.fromEntries((week52Json?.rows || []).map((r: any) => [r.symbol, r]))
       const cprRows: CPRRow[] = cprJson?.data || []
       if (cprJson) setCprData(cprRows)
-      try {
+      if (cprJson) try {
         sessionStorage.setItem('gn_cpr_cache', JSON.stringify(cprRows))
         sessionStorage.setItem('gn_cpr_time', String(Date.now()))
       } catch {}
+      // Dec 25 2026: a refresh that got no pulse data must not wipe the numbers already on screen
+      if (!(pulseJson?.items || []).length) {
+        setLoading(false)
+        const idx = await indexDone
+        loadFinished(run, idx === 'fail' || results[1].status === 'rejected' ? 'fail' : 'empty')
+        return
+      }
       const cprMap = Object.fromEntries(cprRows.map((c: CPRRow) => [c.symbol, c]))
       const pulseItems = pulseJson?.items || []
       if (pulseJson) setPulseMeta({ date: pulseJson.active_date, live: !!pulseJson.is_live, snapshots: pulseJson.snapshots })
@@ -1242,23 +1302,7 @@ export default function MarketPulse() {
       }))
       setPulseStocks(enrichedPulse)
       setLoading(false)
-      // Oct 16 2026: see retryAttemptsRef comment above. pulseItems.length
-      // === 0 means /oi-pulse gave us nothing usable this round (empty,
-      // timed out via fetchWithTimeout, or rejected) -- Sector Performance
-      // and the rest of the pulse feed will be showing the misleading
-      // CPR-only 0% fallback until a real pulse feed comes back. Keep
-      // quietly retrying with a growing delay (6s/12s/20s) instead of
-      // leaving it stuck after the one blind retry below gives up.
-      if (pulseItems.length === 0) {
-        if (retryAttemptsRef.current < 3) {
-          const delay = 6000 + retryAttemptsRef.current * 6000
-          retryAttemptsRef.current += 1
-          if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
-          retryTimerRef.current = setTimeout(() => { fetchData() }, delay)
-        }
-      } else {
-        retryAttemptsRef.current = 0
-      }
+      indexDone.then(res => loadFinished(run, res))
       let bull=0, bear=0, neut=0
       pulseItems.forEach((s: any) => {
         if (s.price_chg_pct > 0) bull++
@@ -1278,6 +1322,7 @@ export default function MarketPulse() {
     } catch(e) {
       console.error('cpr/oi-pulse/52wh block failed:', e)
       setLoading(false)
+      loadFinished(run, 'fail')
     }
   }
 
@@ -1451,6 +1496,11 @@ export default function MarketPulse() {
             <p className="text-gray-500 text-sm">Live OI flow · CPR context · War zone detection</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+              {reconnecting && analyses.length > 0 && (
+              <div role="status" className="flex items-center gap-1.5 text-xs text-amber-400 bg-amber-950/40 border border-amber-800/50 rounded-lg px-3 py-2">
+                <RefreshCw size={11} className="animate-spin"/>Reconnecting…
+              </div>
+            )}
               {lastUpdate && (
               <div className="flex items-center gap-1.5 text-xs text-gray-600 bg-gray-900 border border-gray-800 rounded-lg px-3 py-2">
                 <Clock size={11}/>📸 {lastUpdate}
@@ -1495,7 +1545,13 @@ export default function MarketPulse() {
         {searchedSymbol && <StockCommandCentre symbol={searchedSymbol} showFull={newFeed} onClose={() => { setSearchedSymbol(null); setSearchQuery('') }}/>}
 
         {/* Index cards */}
-        {loading && analyses.length === 0 ? (
+        {reconnecting && analyses.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-center mb-6" role="status">
+            <div className="flex items-center gap-2 text-amber-400/90 text-sm">
+              <RefreshCw size={14} className="animate-spin"/>Reconnecting…
+            </div>
+          </div>
+        ) : loading && analyses.length === 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
             {[1,2,3].map(i => (
               <div key={i} className="rounded-2xl border border-gray-800 bg-gray-900/30 p-5 animate-pulse space-y-4">
@@ -1574,7 +1630,7 @@ export default function MarketPulse() {
         )}
 
         {/* What's happening right now (preview) */}
-        {newFeed && vis('now') && <PulseNowStrip stocks={feedStocks} loading={loading} day={pulseMeta?.date || null} onSymbolClick={(sym) => { setSearchedSymbol(sym); setSearchQuery(sym); try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {} }}/>}
+        {newFeed && vis('now') && <PulseNowStrip stocks={feedStocks} loading={loading || reconnecting} reloadKey={reloadKey} day={pulseMeta?.date || null} onSymbolClick={(sym) => { setSearchedSymbol(sym); setSearchQuery(sym); try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {} }}/>}
 
         {newFeed && vis('screens') && feedStocks.length > 0 && <PulseScreens stocks={feedStocks} sectors={SECTOR_MAP} onSymbolClick={(sym) => { setSearchedSymbol(sym); setSearchQuery(sym); try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch {} }}/>}
 

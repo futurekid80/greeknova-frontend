@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import Navbar from '@/components/Navbar'
+import ExpiryWeekNote from '@/components/ExpiryWeekNote'
 import { supabase } from '@/lib/supabase'
 import { RefreshCw, Download } from 'lucide-react'
 import {
@@ -17,7 +18,7 @@ interface RolloverSymbol {
   vs_prev: number | null
   roll_signal: string; roll_label: string; roll_color: string
   speed_label: string | null
-  price: number; price_chg_pct: number; fut_signal: string
+  price: number; price_chg_pct: number | null; fut_signal: string
 }
 
 interface RolloverData {
@@ -30,6 +31,7 @@ interface RolloverData {
   top_rollers: RolloverSymbol[]
   symbols: RolloverSymbol[]
   total_symbols: number
+  vs_date?: string | null; data_date?: string; is_final?: boolean
 }
 
 function fmtOI(n: number) {
@@ -37,6 +39,12 @@ function fmtOI(n: number) {
   if (abs >= 10000000) return `${(n/10000000).toFixed(2)}Cr`
   if (abs >= 100000) return `${(n/100000).toFixed(1)}L`
   return n.toLocaleString()
+}
+function fmtChg(v: number | null) {
+  return v === null || v === undefined ? '–' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`
+}
+function chgColor(v: number | null) {
+  return v === null || v === undefined ? 'text-gray-600' : v >= 0 ? 'text-emerald-400' : 'text-red-400'
 }
 function fmtDate(d: string) {
   return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
@@ -47,6 +55,7 @@ const SIGNAL_META: Record<string, { color: string; bg: string; border: string; i
   BEARISH_ROLL: { color: 'text-red-400',     bg: 'bg-red-950/30',     border: 'border-red-800/40',     icon: '🐻' },
   ROLLING:      { color: 'text-amber-400',   bg: 'bg-amber-950/30',   border: 'border-amber-800/40',   icon: '🔄' },
   SQUARING:     { color: 'text-gray-400',    bg: 'bg-gray-900/30',    border: 'border-gray-700/40',    icon: '❌' },
+  NO_DATA:      { color: 'text-gray-500',    bg: 'bg-gray-900/30',    border: 'border-gray-700/40',    icon: '–' },
   EARLY:        { color: 'text-blue-400',    bg: 'bg-blue-950/30',    border: 'border-blue-800/40',    icon: '⏳' },
 }
 
@@ -101,9 +110,7 @@ function RolloverRow({ s, rank }: { s: RolloverSymbol; rank: number }) {
         <span className="text-xs text-blue-400">{fmtOI(s.next_oi)}</span>
       </td>
       <td className="px-4 py-3 text-right">
-        <span className={`text-sm font-semibold ${s.price_chg_pct >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-          {s.price_chg_pct >= 0 ? '+' : ''}{s.price_chg_pct}%
-        </span>
+        <span className={`text-sm font-semibold ${chgColor(s.price_chg_pct)}`}>{fmtChg(s.price_chg_pct)}</span>
       </td>
       <td className="px-4 py-3 text-right">
         {s.speed_label && (
@@ -154,9 +161,7 @@ function MiniList({ title, sub, rows, accent }: {
             {rows.map(r => (
               <tr key={r.symbol} className="border-b border-gray-800/40">
                 <td className="px-3 py-2 font-bold text-white">{r.symbol}</td>
-                <td className={`px-3 py-2 text-right font-semibold ${r.price_chg_pct >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                  {r.price_chg_pct >= 0 ? '+' : ''}{r.price_chg_pct.toFixed(2)}%
-                </td>
+                <td className={`px-3 py-2 text-right font-semibold ${chgColor(r.price_chg_pct)}`}>{fmtChg(r.price_chg_pct)}</td>
                 <td className="px-3 py-2 text-right text-gray-200">{r.rollover_pct.toFixed(1)}%</td>
                 <td className={`px-3 py-2 text-right font-semibold ${(r.vs_prev ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                   {r.vs_prev === null ? '–' : `${r.vs_prev >= 0 ? '+' : ''}${r.vs_prev.toFixed(1)}`}
@@ -172,6 +177,7 @@ function MiniList({ title, sub, rows, accent }: {
 }
 
 function RolloverSummary({ data }: { data: RolloverData }) {
+  const asOf = data.vs_date && !data.is_final ? `vs last series, as of ${fmtDate(data.vs_date)} close (stocks)` : 'vs last series (stocks)'
   const all = data.symbols
   const stocks = all.filter(s => !INDEX_SYMS.includes(s.symbol))
   const indices = all.filter(s => INDEX_SYMS.includes(s.symbol))
@@ -179,7 +185,7 @@ function RolloverSummary({ data }: { data: RolloverData }) {
   const bull = sc['BULLISH_ROLL'] || 0
   const bear = sc['BEARISH_ROLL'] || 0
   const flat = sc['ROLLING'] || 0
-  const other = (sc['SQUARING'] || 0) + (sc['EARLY'] || 0)
+  const other = (sc['SQUARING'] || 0) + (sc['EARLY'] || 0) + (sc['NO_DATA'] || 0)
   const breadth = bear > 0 ? (bull / bear).toFixed(2) : '–'
   const high = all.filter(s => s.rollover_pct >= 90).length
   const highPct = all.length ? (high / all.length * 100).toFixed(1) : '0'
@@ -204,7 +210,7 @@ function RolloverSummary({ data }: { data: RolloverData }) {
   const accel = [...withPrev].sort((a, b) => (b.vs_prev as number) - (a.vs_prev as number)).slice(0, 5)
   const contr = [...withPrev].sort((a, b) => (a.vs_prev as number) - (b.vs_prev as number)).slice(0, 5)
   const bullLead = stocks.filter(s => s.fut_signal === 'LONG_BUILDUP' || s.fut_signal === 'SHORT_COVERING')
-    .sort((a, b) => b.price_chg_pct - a.price_chg_pct).slice(0, 5)
+    .sort((a, b) => (b.price_chg_pct ?? -999) - (a.price_chg_pct ?? -999)).slice(0, 5)
   const shortSurge = stocks.filter(s => s.fut_signal === 'SHORT_BUILDUP' && s.vs_prev !== null)
     .sort((a, b) => (b.vs_prev as number) - (a.vs_prev as number)).slice(0, 5)
 
@@ -274,8 +280,8 @@ function RolloverSummary({ data }: { data: RolloverData }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <MiniList title="⚡ Rollover Accelerating" sub="Biggest rise in rollover vs last series (stocks)" accent="bg-blue-950/50" rows={accel} />
-        <MiniList title="🔻 Rollover Slowing" sub="Biggest fall in rollover vs last series (stocks)" accent="bg-slate-800/60" rows={contr} />
+        <MiniList title="⚡ Rollover Accelerating" sub={`Biggest rise in rollover ${asOf}`} accent="bg-blue-950/50" rows={accel} />
+        <MiniList title="🔻 Rollover Slowing" sub={`Biggest fall in rollover ${asOf}`} accent="bg-slate-800/60" rows={contr} />
         <MiniList title="🐂 Bullish Roll, OI Confirmed" sub="Long buildup or short covering with the biggest price gains (stocks)" accent="bg-emerald-950/50" rows={bullLead} />
         <MiniList title="🐻 Short Buildup Rolls" sub="Short buildup with the biggest rise in rollover (stocks)" accent="bg-red-950/50" rows={shortSurge} />
       </div>
@@ -371,10 +377,10 @@ export default function RolloverPage() {
     .sort((a, b) => {
       const av = sortCol === 'rollover_pct' ? a.rollover_pct :
                  sortCol === 'vs_prev' ? (a.vs_prev ?? -999) :
-                 sortCol === 'price_chg_pct' ? a.price_chg_pct : a.rollover_pct
+                 sortCol === 'price_chg_pct' ? (a.price_chg_pct ?? -999) : a.rollover_pct
       const bv = sortCol === 'rollover_pct' ? b.rollover_pct :
                  sortCol === 'vs_prev' ? (b.vs_prev ?? -999) :
-                 sortCol === 'price_chg_pct' ? b.price_chg_pct : b.rollover_pct
+                 sortCol === 'price_chg_pct' ? (b.price_chg_pct ?? -999) : b.rollover_pct
       return (bv - av) * sortDir
     })
 
@@ -391,7 +397,7 @@ export default function RolloverPage() {
     ])
     const meta = [
       `GreekNova Rollover Tracker - ${data.curr_expiry} to ${data.next_expiry} series`,
-      `Market rollover ${data.market_rollover_pct}% | ${data.total_symbols} symbols | Benchmark date ${data.prev_bench_date}`,
+      `Market rollover ${data.market_rollover_pct}% | ${data.total_symbols} symbols | vs last series: ${data.vs_date || 'not available'} close against ${data.prev_bench_date} close`,
       'Educational data only. Not investment advice. GreekNova is not SEBI registered.',
     ]
     const csv = [...meta.map(m => esc(m)), '', head.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\n')
@@ -440,7 +446,7 @@ export default function RolloverPage() {
               {data.dte <= 0 ? (
                 <>Final {fmtDate(data.curr_expiry)} → {fmtDate(data.next_expiry)} split · {data.total_symbols} symbols · this series has settled — next refresh (after today) will track {fmtDate(data.next_expiry)}'s own rollover as it begins</>
               ) : (
-                <>{fmtDate(data.curr_expiry)} → {fmtDate(data.next_expiry)} · {data.total_symbols} symbols · Benchmark: {fmtDate(data.prev_bench_date)} (same DTE last series)</>
+                <>{fmtDate(data.curr_expiry)} → {fmtDate(data.next_expiry)} · {data.total_symbols} symbols{data.vs_date ? <> · vs last series: {fmtDate(data.vs_date)} close against {fmtDate(data.prev_bench_date)} close</> : null}</>
               )}
             </p>
           </div>
@@ -456,6 +462,8 @@ export default function RolloverPage() {
           </div>
         </div>
 
+        <ExpiryWeekNote shownDate={data.data_date} className="mb-6" />
+
         {/* Series Overview Banner */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           <div className="col-span-2 md:col-span-1 bg-gray-900/50 border border-gray-800 rounded-2xl p-5">
@@ -463,7 +471,7 @@ export default function RolloverPage() {
             <p className="text-3xl font-black text-white">{data.market_rollover_pct}%</p>
             {data.vs_prev_market !== null && (
               <p className={`text-xs mt-1 font-semibold ${data.vs_prev_market >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                {data.vs_prev_market >= 0 ? '+' : ''}{data.vs_prev_market}% vs last series ({data.prev_market_rollover}%)
+                {data.vs_prev_market >= 0 ? '+' : ''}{data.vs_prev_market}% vs last series{data.vs_date && !data.is_final ? `, as of ${fmtDate(data.vs_date)} close` : ''} ({data.prev_market_rollover}%)
               </p>
             )}
           </div>
@@ -510,7 +518,7 @@ export default function RolloverPage() {
             </div>
             <div>
               <p className="text-white font-bold mb-2">vs Last Series</p>
-              <p>Compares today's rollover % with the same days-to-expiry in the previous series, using that day's final data. If rollover is slower than last series, market is less committed to carrying positions forward — typically bearish.</p>
+              <p>Compares the latest final close with last series' close at the same number of trading days before expiry. During the day it stays on the previous close, and moves to today once the final data is in. If rollover is slower than last series, market is less committed to carrying positions forward — typically bearish.</p>
             </div>
             <div>
               <p className="text-white font-bold mb-2">Speed Badge</p>

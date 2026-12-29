@@ -535,7 +535,7 @@ export default function RolloverPage() {
         <div className="bg-gray-900/40 border border-gray-800 rounded-2xl p-6 mb-8">
           <h2 className="text-base font-black text-white mb-1">Top Rollers</h2>
           <p className="text-xs text-gray-500 mb-5">
-            Blue = current series rollover % · Gray = last series same DTE · Taller = more rolled
+            Coloured = current series rollover % · Gray = last series same DTE · Taller = more rolled
           </p>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 30 }}>

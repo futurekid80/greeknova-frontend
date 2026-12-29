@@ -7,6 +7,7 @@ import { supabase, getSessionCached, withTimeout } from '@/lib/supabase'
 import { clearCachedMarketData, noteSignOut } from '@/lib/authFetch'
 import VixGauge from '@/components/VixGauge'
 import TrialCountdown from '@/components/TrialCountdown'
+import TradingBotLogin from '@/components/TradingBotLogin'
 import TrialWhatsAppCard from '@/components/TrialWhatsAppCard'
 import { publishedPosts } from '@/lib/blogPosts'
 
@@ -713,6 +714,7 @@ export default function Navbar({ active: activeProp }: { active?: string }) {
         </div>
       </nav>
 
+      <TradingBotLogin />
       <div className="w-full bg-amber-950/40 border-b border-amber-800/30 px-6 py-1.5 text-center">
         <p className="text-[11px] text-amber-600/80">
           ⚠️ GreekNova is for <strong>informational and educational purposes only</strong>.

@@ -9,7 +9,7 @@ import { useAutoRefresh } from "@/lib/useAutoRefresh"
 import PulseFeedDashboard from '@/components/PulseFeedDashboard'
 import PulseNowStrip from '@/components/PulseNowStrip'
 import PulseScreens from '@/components/PulseScreens'
-import DataStatusTag from '@/components/DataStatusTag'
+import DataStatusTag, { useDataStatus, finalStamp } from '@/components/DataStatusTag'
 import DiwaliVibe, { Diya } from '@/components/DiwaliVibe'
 import { XmasTree } from '@/components/ChristmasVibe'
 
@@ -1093,6 +1093,9 @@ export default function MarketPulse() {
     try { setNewFeed(new URLSearchParams(window.location.search).get('v') !== 'old') } catch { setNewFeed(true) }  // Nov 5 2026: new Pulse is the default; ?v=old keeps the legacy layout
   }, [])
   const [lastUpdate, setLastUpdate]   = useState('')
+  const [closes, setCloses]           = useState<Record<string,number>>({})
+  const dataStatus = useDataStatus()
+  const finalAt = finalStamp(dataStatus)
   const [searchedSymbol, setSearchedSymbol] = useState<string|null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [uoaSignals, setUoaSignals]   = useState<any[]>([])
@@ -1220,6 +1223,8 @@ export default function MarketPulse() {
         const seen = new Set<string>()
         ;(indexJson.cmps || []).forEach((c:any) => { if(!seen.has(c.symbol)){cmpMap2[c.symbol]=c.cmp;seen.add(c.symbol)} })
         setCmps(cmpMap2)
+        // Dec 30 2026: after hours the cards show the official close; PCR near ATM keeps the price the options were read at
+        setCloses(indexJson.closes || {})
         const indexData = indexJson.rows || []
         const idxResults = PULSE_CARD_SYMBOLS
           .map(s => analyzeIndex(indexData as OIRecord[], s, cmpMap2[s]||0))
@@ -1470,12 +1475,12 @@ export default function MarketPulse() {
               {marketOpen ? 'LIVE' : 'MARKET CLOSED'}
             </span>
           </div>
-          <DataStatusTag/>
+          <DataStatusTag st={dataStatus}/>
           <div className="flex items-center gap-6 px-4 overflow-x-auto scrollbar-hide">
             {analyses.map(a => (
               <button key={a.symbol} onClick={() => setSearchedSymbol(a.symbol)} className="flex items-center gap-2 flex-shrink-0 hover:opacity-80">
                 <span className="text-xs font-black text-white">{a.symbol}</span>
-                <span className="text-xs font-bold text-amber-400">₹{cmps[a.symbol]?.toLocaleString()||'—'}</span>
+                <span className="text-xs font-bold text-amber-400">₹{(closes[a.symbol] ?? cmps[a.symbol])?.toLocaleString()||'—'}</span>
                 <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${a.pcr>1?'text-emerald-400 bg-emerald-950':'text-red-400 bg-red-950'}`}>PCR {a.pcr.toFixed(2)}</span>
               </button>
             ))}
@@ -1501,7 +1506,11 @@ export default function MarketPulse() {
                 <RefreshCw size={11} className="animate-spin"/>Reconnecting…
               </div>
             )}
-              {lastUpdate && (
+              {finalAt ? (
+              <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-950/40 border border-emerald-800/50 rounded-lg px-3 py-2">
+                <Clock size={11}/>Final data · {finalAt}
+              </div>
+            ) : lastUpdate && (
               <div className="flex items-center gap-1.5 text-xs text-gray-600 bg-gray-900 border border-gray-800 rounded-lg px-3 py-2">
                 <Clock size={11}/>📸 {lastUpdate}
               </div>
@@ -1564,7 +1573,7 @@ export default function MarketPulse() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
             {analyses.map(a => (
               <div key={a.symbol} onClick={() => setSearchedSymbol(a.symbol)} className="cursor-pointer">
-                <IndexCard a={a} cpr={cprMap[a.symbol]} cmp={cmps[a.symbol]} iv={ivData[a.symbol]}/>
+                <IndexCard a={a} cpr={cprMap[a.symbol]} cmp={closes[a.symbol] ?? cmps[a.symbol]} iv={ivData[a.symbol]}/>
               </div>
             ))}
           </div>

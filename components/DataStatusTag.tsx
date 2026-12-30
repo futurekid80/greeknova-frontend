@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const API = 'https://api.greeknova.com'
 
-type Status = { state: 'live' | 'finalising' | 'final' | 'provisional'; for_date: string } | null
+type Status = { state: 'live' | 'finalising' | 'final' | 'provisional'; for_date: string; at?: string | null } | null
 
 function fmtDate(iso: string) {
   try {
@@ -12,26 +12,39 @@ function fmtDate(iso: string) {
   } catch { return iso }
 }
 
-// Short tag beside the "MARKET CLOSED" label. Says whether the closing data is still being finalised or is final,
-// so members who log in after the close know they can analyse tonight instead of waiting for the next day.
-// The detail opens on hover (desktop) or tap (phone). Shows nothing while the market is live (the LIVE label already
-// says it) or if the status cannot be read.
-export default function DataStatusTag() {
+// Read once by the page and shared by the tag and the time stamp. Asked again every 2 minutes and as soon as the tab is looked at.
+export function useDataStatus(): Status {
   const [st, setSt] = useState<Status>(null)
-  const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
-  const ref = useRef<HTMLButtonElement>(null)
-
   useEffect(() => {
     let dead = false
     const load = () => {
       if (document.visibilityState !== 'visible') return
-      fetch(`${API}/data-status`).then(r => r.json()).then(j => { if (!dead) setSt(j) }).catch(() => {})
+      fetch(`${API}/data-status`).then(r => (r.ok ? r.json() : null)).then(j => { if (!dead && j?.state) setSt(j) }).catch(() => {})
     }
     load()
     const id = setInterval(load, 120000)
-    return () => { dead = true; clearInterval(id) }
+    document.addEventListener('visibilitychange', load)
+    return () => { dead = true; clearInterval(id); document.removeEventListener('visibilitychange', load) }
   }, [])
+  return st
+}
+
+// "30 Dec, 8:31 pm" once the final figures are in; null at any other time.
+export function finalStamp(st: Status): string | null {
+  if (st?.state !== 'final' || !st.at) return null
+  const d = new Date(st.at)
+  if (isNaN(d.getTime())) return null
+  return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+}
+
+// Short tag beside the "MARKET CLOSED" label. Says whether the closing data is still being finalised or is final,
+// so members who log in after the close know they can analyse tonight instead of waiting for the next day.
+// The detail opens on hover (desktop) or tap (phone). Shows nothing while the market is live (the LIVE label already
+// says it) or if the status cannot be read.
+export default function DataStatusTag({ st }: { st: Status }) {
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const ref = useRef<HTMLButtonElement>(null)
 
   // Phones: tapping anywhere else closes the detail (there is no mouse-leave on touch screens).
   useEffect(() => {

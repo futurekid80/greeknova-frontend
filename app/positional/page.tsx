@@ -87,6 +87,7 @@ interface PIData {
   expiry: string
   series_start: string
   total_trading_days: number
+  series_days?: number    // trading days of this series with data so far
   active_conviction: PIStock[]
   stealth_buildup: StealthStock[]
   stealth_all?: StealthStock[]
@@ -135,6 +136,10 @@ function cprTrendColor(trend: string | null) {
 function fmt(n: number, dec = 2) {
   return n >= 0 ? `+${n.toFixed(dec)}%` : `${n.toFixed(dec)}%`
 }
+
+// A new expiry series starts with no history, so the two series lists stay empty for their first days
+const newSeriesNote = (days: number, needs: number) =>
+  days < needs ? `A new expiry series has just started. This list fills after ${needs} trading days (${days} so far).` : null
 
 const dayLabel = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 
@@ -718,13 +723,14 @@ function HowToRead({ data }: { data: PIData }) {
   const [open, setOpen] = useState(false)
 
   // Dynamic examples — auto-picked from live data, never stale
+  const seriesDays = data.series_days ?? data.total_trading_days
   const topConviction = data.active_conviction[0] ?? null
   const topShortConviction = data.active_conviction.find(s => s.signal === 'SHORT_BUILDUP') ?? null
   const topSeries = [...data.series_buildup].sort((a, b) => b.series_oi_pct - a.series_oi_pct)[0] ?? null
 
   // Build conviction example sentence from real data
   const convictionExample = (() => {
-    if (!topConviction) return 'No active conviction signals right now — check back on a trading day.'
+    if (!topConviction) return newSeriesNote(seriesDays, 3) ?? 'No active conviction signals right now — check back on a trading day.'
     const isLong = topConviction.signal === 'LONG_BUILDUP'
     const parts = [
       `${topConviction.symbol} ${topConviction.consec_days}d ${isLong ? 'Long Buildup' : 'Short Buildup'}`,
@@ -742,7 +748,7 @@ function HowToRead({ data }: { data: PIData }) {
 
   // Build series example sentence from real data
   const seriesExample = (() => {
-    if (!topSeries) return 'No series buildup data available.'
+    if (!topSeries) return newSeriesNote(seriesDays, 5) ?? 'No series buildup data available.'
     const isLong = topSeries.signal === 'LONG_BUILDUP'
     const signalDays = isLong ? topSeries.lb_days : topSeries.sb_days
     const direction = isLong ? 'longs' : 'shorts'
@@ -993,6 +999,7 @@ export default function PositionalIntelligence() {
   const volShown = data.vol_breakout.filter(x => inSector(x.symbol))
 
   const s = data.summary
+  const seriesDays = data.series_days ?? data.total_trading_days
 
   return (
     <div className="min-h-screen bg-black text-white">
@@ -1013,7 +1020,7 @@ export default function PositionalIntelligence() {
           <div>
             <h1 className="text-2xl font-black text-white tracking-tight">Positional Intelligence</h1>
             <p className="text-gray-400 text-sm mt-1">
-              FUT OI momentum across the series · {data.total_trading_days} trading days ·
+              FUT OI momentum across the series · {seriesDays} trading day{seriesDays === 1 ? '' : 's'} ·
               Series ends <span className="text-amber-400 font-semibold">{data.expiry}</span>
               {daysLeft !== null && <span className="text-gray-500"> ({daysLeft}d left)</span>}
             </p>
@@ -1094,7 +1101,7 @@ export default function PositionalIntelligence() {
             color="bg-orange-900/50 text-orange-300"
           />
           {convictionShown.length === 0 ? (
-            <EmptyState message={sector === 'all' ? 'No active conviction signals today. Check back during market hours.' : `No active conviction signals in ${sector} today.`} />
+            <EmptyState message={newSeriesNote(seriesDays, 3) ?? (sector === 'all' ? 'No active conviction signals today. Check back during market hours.' : `No active conviction signals in ${sector} today.`)} />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {convictionShown.map((s, i) => (
@@ -1159,7 +1166,7 @@ export default function PositionalIntelligence() {
             emoji="📈"
             title="Series Buildup"
             count={seriesFiltered.length}
-            subtitle={`60%+ signal consistency · minimum 3 signal days · needs 5+ trading days in series · currently ${data.total_trading_days} day${data.total_trading_days === 1 ? '' : 's'} in`}
+            subtitle={`60%+ signal consistency · minimum 3 signal days · needs 5+ trading days in series · currently ${seriesDays} day${seriesDays === 1 ? '' : 's'} in`}
             color="bg-emerald-900/50 text-emerald-300"
           />
 
@@ -1176,7 +1183,7 @@ export default function PositionalIntelligence() {
           </div>
 
           {seriesFiltered.length === 0 ? (
-            <EmptyState message={sector === 'all' ? 'No series buildup matches the current filter.' : `No series buildup in ${sector} matches the current filter.`} />
+            <EmptyState message={newSeriesNote(seriesDays, 5) ?? (sector === 'all' ? 'No series buildup matches the current filter.' : `No series buildup in ${sector} matches the current filter.`)} />
           ) : (
             <div className="rounded-2xl border border-gray-800 overflow-hidden">
               <table className="w-full">

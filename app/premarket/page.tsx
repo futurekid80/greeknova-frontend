@@ -17,9 +17,10 @@ interface GiftNifty {
 interface Commodity {
   name: string
   ticker: string
+  unit?: string
   ltp: number
-  change: number
-  pct_change: number
+  change: number | null
+  pct_change: number | null
 }
 
 interface FiiDii {
@@ -61,6 +62,7 @@ interface PremarketData {
   commodities: Commodity[]
   fii_dii: FiiDii | null
   high_delivery: HighDelivery[]
+  delivery_date?: string | null
   overnight_conviction: OvernightConviction[]
   index_levels: IndexLevel[]
 }
@@ -156,7 +158,7 @@ export default function PreMarket() {
             </div>
 
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-4">
-              <p className="text-xs text-gray-400 mb-2">🏦 FII / DII — {data?.fii_dii?.date || 'Yesterday'}</p>
+              <p className="text-xs text-gray-400 mb-2">🏦 FII / DII — {data?.fii_dii?.date ? friendlyDate(data.fii_dii.date) : 'last session'}</p>
               {data?.fii_dii ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -176,14 +178,14 @@ export default function PreMarket() {
             </div>
 
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl p-4">
-              <p className="text-xs text-gray-400 mb-2">🛢️ Global Commodities (USD)</p>
+              <p className="text-xs text-gray-400 mb-2">🛢️ Commodities (MCX, ₹)</p>
               {data?.commodities && data.commodities.length > 0 ? (
                 <div className="space-y-1.5">
                   {data.commodities.map(c => (
                     <div key={c.ticker} className="flex items-center justify-between text-xs">
-                      <span className="text-gray-400">{c.name}</span>
-                      <span className={`font-bold ${c.change >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                        {c.ltp.toLocaleString('en-US')} <span className="text-[10px]">({fmt(c.pct_change)}%)</span>
+                      <span className="text-gray-400">{c.name}{c.unit && <span className="text-[10px] text-gray-600"> {c.unit}</span>}</span>
+                      <span className={`font-bold ${c.pct_change === null ? 'text-gray-300' : c.pct_change >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {c.ltp.toLocaleString('en-IN')} {c.pct_change !== null && <span className="text-[10px]">({fmt(c.pct_change)}%)</span>}
                       </span>
                     </div>
                   ))}
@@ -252,7 +254,7 @@ export default function PreMarket() {
 
           <div>
             <h2 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-purple-400"/>High Delivery Yesterday
+              <span className="w-2 h-2 rounded-full bg-purple-400"/>High Delivery{data?.delivery_date ? ` · ${friendlyDate(data.delivery_date)}` : ''}
             </h2>
             <div className="bg-gray-900/20 border border-gray-800 rounded-2xl overflow-hidden">
               {loading ? (
@@ -275,14 +277,14 @@ export default function PreMarket() {
                     ))}
                   </tbody>
                 </table>
-              ) : <div className="text-xs text-gray-600 text-center py-8">No stocks ≥60% delivery yesterday</div>}
+              ) : <div className="text-xs text-gray-600 text-center py-8">No stocks with 60% or more delivery</div>}
             </div>
           </div>
         </div>
 
         <div className="mt-8 bg-gray-900/20 border border-gray-800/40 rounded-xl p-4">
           <p className="text-xs text-gray-600">
-            GIFT Nifty via NSE IX · Commodities via free market data (Gold, Silver, Brent & WTI Crude in USD) · FII/DII and delivery data from previous trading day's close.
+            GIFT Nifty via NSE IX · Commodities: MCX near-month futures · FII/DII and delivery data for the date shown on each card.
             Informational only — not investment advice. GreekNova is not SEBI registered.
           </p>
         </div>

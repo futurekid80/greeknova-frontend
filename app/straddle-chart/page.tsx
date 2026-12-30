@@ -7,7 +7,14 @@ const API = 'https://api.greeknova.com'
 const SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX'] as const
 type Symbol = typeof SYMBOLS[number]
 
-type Point = { time: number; ce: number; pe: number; combined: number }
+type Point = { time: number; ce: number; pe: number; combined: number; expected?: number | null }
+type Read = {
+  premium: number; upper: number; lower: number
+  days: number | null; past_inside_pct: number | null; past_avg_move: number | null
+  why: { time: number; move: number; iv: number; total: number } | null
+  usual_day: { expiry_day: boolean; days: number; fell_pct: number; median: number; bad_day: number; period: string } | null
+  headline: string[]
+}
 
 // Oct 22 2026: ATM +-1 strike comparison ("3 straddle comparison" --
 // Manish's own framing) and NIFTY FUT VWAP, both added to the same
@@ -41,11 +48,12 @@ type ChartData = {
   latest_combined: number | null
   compare_strikes?: CompareStrike[]
   fut_vwap?: FutVwap | null
+  read?: Read | null
   error?: string
 }
 
 const ROLE_COLOR: Record<CompareStrike['role'], string> = { minus1: '#38bdf8', atm: '#f59e0b', plus1: '#c084fc' }
-const ROLE_LABEL: Record<CompareStrike['role'], string> = { minus1: 'ATM −1', atm: 'ATM', plus1: 'ATM +1' }
+const ROLE_LABEL: Record<CompareStrike['role'], string> = { minus1: 'One below', atm: 'This strike', plus1: 'One above' }
 
 const CHART_HEIGHT = 560 // taller now: 3 stacked panes instead of 2 (Oct 18 2026 redesign)
 
@@ -74,7 +82,7 @@ export default function StraddleChartPage() {
 
   const [vwapPoints, setVwapPoints] = useState<{ time: number; value: number }[]>([])
   const [spotPoints, setSpotPoints] = useState<{ time: number; value: number }[]>([])
-  const [showOverlay, setShowOverlay] = useState(true)
+  const [showOverlay, setShowOverlay] = useState(false)
 
   const load = useCallback(async (sym: Symbol, strikeOverride: number | null, expiryOverride: string | null) => {
     setLoading(true)
@@ -158,6 +166,14 @@ export default function StraddleChartPage() {
       const combinedSeries = chart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 3, title: 'Combined (CE+PE)' }, 0)
       combinedSeries.setData(data.points.map((p) => ({ time: chartTime(p.time), value: p.combined })) as any)
 
+      // Dec 30 2026: what this straddle would cost if IV had stayed where it opened (time and the index's move included).
+      // The gap between the two lines is IV: above it the premium is holding up, below it IV has eased.
+      const expected = data.points.filter((p) => p.expected != null)
+      if (expected.length > 1) {
+        const expectedSeries = chart.addSeries(LineSeries, { color: '#94a3b8', lineWidth: 2, lineStyle: 1, title: 'If IV had not changed', lastValueVisible: false, priceLineVisible: false }, 0)
+        expectedSeries.setData(expected.map((p) => ({ time: chartTime(p.time), value: p.expected })) as any)
+      }
+
       // Oct 22 2026: ATM +-1 overlay. ATM itself is the combinedSeries
       // above (already amber) -- only draw the two neighboring strikes
       // here, so toggling "Overlay" off/on doesn't duplicate the ATM line.
@@ -238,6 +254,18 @@ export default function StraddleChartPage() {
       ? (changeFromOpen / data.day_open_combined) * 100
       : null
 
+  const read = data?.read ?? null
+  // The strike stays put while you watch; this only offers the nearer one
+  const awayFrom = (() => {
+    if (!data || data.cmp == null || !data.available_strikes.length) return null
+    const nearest = data.available_strikes.reduce((a, b) => (Math.abs(b - data.cmp!) < Math.abs(a - data.cmp!) ? b : a))
+    const gap = Math.abs(data.cmp - data.strike)
+    return nearest !== data.strike && gap >= 0.8 * Math.abs(nearest - data.strike) ? { nearest, gap } : null
+  })()
+  const tile = 'bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3'
+  const tileLabel = 'text-[10px] text-gray-500 uppercase tracking-wide mb-1'
+  const tileNote = 'text-[11px] text-gray-500 mt-1 leading-snug'
+
   return (
     <div className="min-h-screen bg-[#07070e] text-gray-200">
       <Navbar active="/straddle-chart" />
@@ -246,8 +274,8 @@ export default function StraddleChartPage() {
           <div>
             <h1 className="text-2xl font-black text-white">🍲 Straddle Chart</h1>
             <p className="text-sm text-gray-500 mt-1">
-              Intraday CE+PE combined premium at a fixed strike — watch a straddle actually move through the
-              session, not just its payoff at expiry. For a payoff diagram, use Strategy Builder.
+              What one call plus one put at the same strike costs right now, what that covers, and why it changed today.
+              For a payoff diagram, use Strategy Builder.
             </p>
           </div>
           <button
@@ -332,137 +360,82 @@ export default function StraddleChartPage() {
 
         {!loading && !error && data && (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
-              <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
-                <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Strike</p>
-                <p className="text-lg font-black text-white">{data.strike}</p>
+            {read && read.headline.length > 0 && (
+              <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3 mb-4">
+                <p className="text-sm text-gray-200 leading-relaxed">{read.headline.join(' ')}</p>
               </div>
-              <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
-                <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Day Open Combined</p>
-                <p className="text-lg font-black text-white">{fmt(data.day_open_combined)}</p>
+            )}
+
+            {awayFrom && (
+              <div className="flex items-center flex-wrap gap-x-3 gap-y-2 bg-amber-950/20 border border-amber-900/40 rounded-xl px-4 py-2.5 mb-4 text-xs text-amber-200">
+                <span>{symbol} is {fmt(awayFrom.gap, 0)} points from this strike.</span>
+                <button onClick={() => load(symbol, awayFrom.nearest, expiry)} className="px-3 py-1 rounded-lg border border-amber-700/60 font-semibold hover:bg-amber-900/30">
+                  Switch to {fmt(awayFrom.nearest, 0)}
+                </button>
               </div>
-              <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
-                <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Latest Combined</p>
-                <p className="text-lg font-black text-white">{fmt(data.latest_combined)}</p>
-              </div>
-              <div
-                className={`rounded-xl px-4 py-3 border ${
-                  (changeFromOpen ?? 0) <= 0
-                    ? 'bg-emerald-950/20 border-emerald-900/40'
-                    : 'bg-red-950/20 border-red-900/40'
-                }`}
-              >
-                <p
-                  className={`text-[10px] uppercase tracking-wide mb-1 ${
-                    (changeFromOpen ?? 0) <= 0 ? 'text-emerald-600' : 'text-red-500'
-                  }`}
-                >
-                  Change from Open
-                </p>
-                <p className={`text-lg font-black ${(changeFromOpen ?? 0) <= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                  {changeFromOpen != null ? (changeFromOpen >= 0 ? '+' : '') + fmt(changeFromOpen) : '—'}
-                  {changeFromOpenPct != null && (
-                    <span className="text-xs ml-1 font-normal opacity-70">
-                      ({changeFromOpenPct >= 0 ? '+' : ''}
-                      {fmt(changeFromOpenPct, 1)}%)
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+              <div className={tile}>
+                <p className={tileLabel}>{fmt(data.strike, 0)} straddle now</p>
+                <p className="text-lg font-black text-white">
+                  {fmt(data.latest_combined, 1)}
+                  {changeFromOpen != null && (
+                    <span className={`text-xs ml-2 font-semibold ${changeFromOpen <= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                      {changeFromOpen >= 0 ? '+' : ''}{fmt(changeFromOpen, 1)} ({changeFromOpen >= 0 ? '+' : ''}{fmt(changeFromOpenPct, 1)}%)
                     </span>
                   )}
                 </p>
+                <p className={tileNote}>opened at {fmt(data.day_open_combined, 1)}</p>
               </div>
-              {/* Oct 22 2026: NIFTY FUT VWAP -- built from the live FUT
-                  volume the capture job already writes to oi_snapshots
-                  every poll, not from Kite's Historical Data endpoint
-                  (which is what made the old Spot/VWAP tile permanently
-                  broken). See api/straddle_chart.py _compute_fut_vwap. */}
-              <div
-                className={`rounded-xl px-4 py-3 border ${
-                  data.fut_vwap
-                    ? data.fut_vwap.above_vwap
-                      ? 'bg-emerald-950/20 border-emerald-900/40'
-                      : 'bg-red-950/20 border-red-900/40'
-                    : 'bg-gray-900/40 border-gray-800'
-                }`}
-              >
-                <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">{symbol} FUT vs VWAP</p>
-                {data.fut_vwap ? (
-                  <>
-                    <p className={`text-lg font-black ${data.fut_vwap.above_vwap ? 'text-emerald-400' : 'text-red-400'}`}>
-                      {data.fut_vwap.above_vwap ? '▲ Above' : '▼ Below'}
-                    </p>
-                    <p className="text-[11px] text-gray-500 mt-0.5">
-                      {fmt(data.fut_vwap.latest_price)} / VWAP {fmt(data.fut_vwap.latest_vwap)}
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-lg font-black text-white">—</p>
-                )}
+
+              <div className={tile}>
+                <p className={tileLabel}>Breakevens at expiry</p>
+                <p className="text-lg font-black text-white">{read ? `${fmt(read.lower, 0)} – ${fmt(read.upper, 0)}` : '—'}</p>
+                <p className={tileNote}>
+                  {read && read.past_inside_pct != null
+                    ? <>{symbol} stayed inside this distance in <b className="text-gray-300">{read.past_inside_pct}%</b> of past {read.days}-day moves</>
+                    : 'Strike plus and minus the premium'}
+                </p>
+              </div>
+
+              <div className={tile}>
+                <p className={tileLabel}>Premium vs past moves</p>
+                <p className="text-lg font-black text-white">
+                  {read && read.past_avg_move != null ? <>{fmt(read.premium, 0)} <span className="text-xs font-semibold text-gray-500">vs</span> {fmt(read.past_avg_move, 0)}</> : '—'}
+                </p>
+                <p className={tileNote}>
+                  {read && read.past_avg_move != null ? `points: this straddle vs ${symbol}'s average ${read.days}-day move` : 'Shown when at least one trading day is left'}
+                </p>
+              </div>
+
+              <div className={tile}>
+                <p className={tileLabel}>Why it changed today</p>
+                {read?.why ? (
+                  <div className="flex gap-4 text-sm font-bold">
+                    {([['Time', read.why.time], [`${symbol} move`, read.why.move], ['IV', read.why.iv]] as [string, number][]).map(([k, v]) => (
+                      <div key={k}>
+                        <p className={v <= 0 ? 'text-emerald-400' : 'text-red-400'}>{v > 0 ? '+' : ''}{fmt(v, 0)}</p>
+                        <p className="text-[10px] font-normal text-gray-500">{k}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="text-lg font-black text-white">—</p>}
+                <p className={tileNote}>points since the open</p>
               </div>
             </div>
 
-            {/* NEW (Oct 22 2026): 3-strike comparison strip. Reuses the same
-                single whole-day fetch straddle_chart.py already does for the
-                ATM strike -- the two neighboring strikes cost nothing extra
-                server-side, just sliced from data already in hand. */}
-            {data.compare_strikes && data.compare_strikes.length > 1 && (
-              <div className="bg-gray-900/20 border border-gray-800 rounded-xl p-4 mb-5">
-                <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-                  <div>
-                    <p className="text-sm font-bold text-white flex items-center gap-2">
-                      Compare 3 strikes
-                      <span className="text-[10px] font-semibold text-amber-400 bg-amber-950/40 border border-amber-900/50 rounded px-1.5 py-0.5">NEW</span>
-                    </p>
-                    <p className="text-xs text-gray-500 mt-0.5">Which neighboring strike's straddle is decaying fastest, as a drift tell</p>
-                  </div>
-                  <button
-                    onClick={() => setShowOverlay((v) => !v)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                      showOverlay
-                        ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-400'
-                        : 'bg-gray-900/60 border-gray-800 text-gray-500'
-                    }`}
-                  >
-                    <span className={`w-2 h-2 rounded-full ${showOverlay ? 'bg-emerald-400' : 'bg-gray-600'}`} />
-                    Overlay on chart
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {data.compare_strikes.map((cs) => {
-                    const fastest = data.compare_strikes!.reduce((a, b) =>
-                      (a.change_pct ?? 0) < (b.change_pct ?? 0) ? a : b
-                    )
-                    const slowest = data.compare_strikes!.reduce((a, b) =>
-                      (a.change_pct ?? 0) > (b.change_pct ?? 0) ? a : b
-                    )
-                    const badge = cs.strike === fastest.strike ? 'Decaying fastest' : cs.strike === slowest.strike ? 'Decaying slowest' : null
-                    return (
-                      <div
-                        key={cs.strike}
-                        className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3 relative"
-                        style={{ borderLeft: `3px solid ${ROLE_COLOR[cs.role]}` }}
-                      >
-                        <div className="flex items-center justify-between mb-2 gap-2">
-                          <span className="font-black text-white">{cs.strike}</span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {badge && (
-                              <span className={`text-[9px] font-bold tracking-wide whitespace-nowrap ${badge === 'Decaying fastest' ? 'text-emerald-400' : 'text-gray-500'}`}>
-                                {badge.toUpperCase()}
-                              </span>
-                            )}
-                            <span className="text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap" style={{ color: ROLE_COLOR[cs.role], background: `${ROLE_COLOR[cs.role]}1a` }}>
-                              {ROLE_LABEL[cs.role]}
-                            </span>
-                          </div>
-                        </div>
-                        <p className="text-lg font-black text-white">{fmt(cs.latest_combined)}</p>
-                        <p className="text-[11px] text-gray-500">opened {fmt(cs.day_open_combined)}</p>
-                        <p className={`text-sm font-bold mt-1.5 ${(cs.change_pct ?? 0) <= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {cs.change_pct != null ? (cs.change_pct >= 0 ? '+' : '') + fmt(cs.change_pct, 1) + '%' : '—'}
-                        </p>
-                      </div>
-                    )
-                  })}
-                </div>
+            {(read?.usual_day || data.fut_vwap) && (
+              <div className="text-xs text-gray-500 leading-relaxed mb-4 space-y-1">
+                {read?.usual_day && (
+                  <p>
+                    <b className="text-gray-400">{read.usual_day.expiry_day ? 'Expiry days' : 'Days like this (not expiry)'}:</b> from about 10:30 am to the close, the {symbol} at-the-money straddle fell on {read.usual_day.fell_pct}% of {read.usual_day.days} days.
+                    The middle result was {fmt(read.usual_day.median, 1)}%. On the worst 1 day in 10 it rose {read.usual_day.bad_day}% or more. ({read.usual_day.period}. Past data, not a forecast.)
+                  </p>
+                )}
+                {data.fut_vwap && (
+                  <p>{symbol} futures {fmt(data.fut_vwap.latest_price)} · {data.fut_vwap.above_vwap ? 'above' : 'below'} today&apos;s average price (VWAP {fmt(data.fut_vwap.latest_vwap)})</p>
+                )}
               </div>
             )}
 
@@ -482,6 +455,11 @@ export default function StraddleChartPage() {
                   <span className="flex items-center gap-1.5 text-amber-400">
                     <span className="w-3 h-0.5 bg-amber-500 inline-block" /> Combined (CE+PE)
                   </span>
+                  {data.points.some((p) => p.expected != null) && (
+                    <span className="flex items-center gap-1.5 text-slate-400">
+                      <span className="w-3 border-t-2 border-dotted border-slate-400 inline-block" /> If IV had not changed (orange above = IV has risen, below = IV has eased)
+                    </span>
+                  )}
                 </div>
                 {showOverlay && data.compare_strikes && data.compare_strikes.length > 1 && (
                   <div className="flex items-center gap-4 flex-wrap">
@@ -509,6 +487,72 @@ export default function StraddleChartPage() {
               </div>
               <div ref={containerRef} />
             </div>
+
+            {/* NEW (Oct 22 2026): 3-strike comparison strip. Reuses the same
+                single whole-day fetch straddle_chart.py already does for the
+                ATM strike -- the two neighboring strikes cost nothing extra
+                server-side, just sliced from data already in hand. */}
+            {data.compare_strikes && data.compare_strikes.length > 1 && (
+              <div className="bg-gray-900/20 border border-gray-800 rounded-xl p-4 mt-5">
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+                  <div>
+                    <p className="text-sm font-bold text-white flex items-center gap-2">
+                      Compare 3 strikes
+                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5">How the straddles one strike below and above changed today</p>
+                  </div>
+                  <button
+                    onClick={() => setShowOverlay((v) => !v)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                      showOverlay
+                        ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-400'
+                        : 'bg-gray-900/60 border-gray-800 text-gray-500'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${showOverlay ? 'bg-emerald-400' : 'bg-gray-600'}`} />
+                    Overlay on chart
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {data.compare_strikes.map((cs) => {
+                    const fastest = data.compare_strikes!.reduce((a, b) =>
+                      (a.change_pct ?? 0) < (b.change_pct ?? 0) ? a : b
+                    )
+                    const slowest = data.compare_strikes!.reduce((a, b) =>
+                      (a.change_pct ?? 0) > (b.change_pct ?? 0) ? a : b
+                    )
+                    const badge = fastest.strike === slowest.strike ? null : cs.strike === fastest.strike ? ((cs.change_pct ?? 0) < 0 ? 'Fell most' : 'Rose least') : cs.strike === slowest.strike ? ((cs.change_pct ?? 0) < 0 ? 'Fell least' : 'Rose most') : null
+                    return (
+                      <div
+                        key={cs.strike}
+                        className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3 relative"
+                        style={{ borderLeft: `3px solid ${ROLE_COLOR[cs.role]}` }}
+                      >
+                        <div className="flex items-center justify-between mb-2 gap-2">
+                          <span className="font-black text-white">{cs.strike}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {badge && (
+                              <span className={`text-[9px] font-bold tracking-wide whitespace-nowrap ${badge === 'Fell most' ? 'text-emerald-400' : 'text-gray-500'}`}>
+                                {badge.toUpperCase()}
+                              </span>
+                            )}
+                            <span className="text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap" style={{ color: ROLE_COLOR[cs.role], background: `${ROLE_COLOR[cs.role]}1a` }}>
+                              {ROLE_LABEL[cs.role]}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-lg font-black text-white">{fmt(cs.latest_combined)}</p>
+                        <p className="text-[11px] text-gray-500">opened {fmt(cs.day_open_combined)}</p>
+                        <p className={`text-sm font-bold mt-1.5 ${(cs.change_pct ?? 0) <= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                          {cs.change_pct != null ? (cs.change_pct >= 0 ? '+' : '') + fmt(cs.change_pct, 1) + '%' : '—'}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             <p className="text-xs text-gray-600 mt-3">
               Opens at the strike nearest the current price and stays on it while you watch — switching symbols or picking a

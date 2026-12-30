@@ -2,7 +2,7 @@
 import Navbar from '@/components/Navbar'
 import { SECTOR_NAMES } from '@/lib/sectors'
 import SignalHistoryPopup from '@/components/SignalHistoryPopup'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { ALL_SYMBOLS } from '@/lib/symbols'
 
 const API = 'https://api.greeknova.com'
@@ -21,6 +21,8 @@ interface BuildupRow {
   net_delta: number | null
   signal_type: string
   signal_label: string
+  stealth_tier?: 'Elite' | 'Strong' | 'Watch' | null
+  new_fno?: string | null
   recent?: { sessions: number; oi_pct: number; price_pct: number; signal_type: string | null } | null
 }
 
@@ -32,6 +34,7 @@ interface BuildupData {
   long_bias: number
   short_bias: number
   rollover_week?: boolean
+  stealth_total?: number
   series_bridge?: boolean
 }
 
@@ -61,24 +64,15 @@ function fmtDate(d: string) {
   return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
 }
 
-function getStealthTier(oiPct: number, pricePct: number): { label: string; color: string; bg: string; border: string } | null {
-  const absOi = Math.abs(oiPct)
-  const absPrice = Math.abs(pricePct)
-  if (absOi >= 10 && absPrice <= 1.0) {
-    return { label: 'Elite Stealth', color: 'text-amber-300', bg: 'bg-amber-950/50', border: 'border-amber-700/60' }
-  }
-  if (absOi >= 6 && absPrice <= 2.0) {
-    return { label: 'Strong Stealth', color: 'text-purple-300', bg: 'bg-purple-950/50', border: 'border-purple-700/60' }
-  }
-  if (absOi >= 4 && absPrice <= 3.0) {
-    return { label: 'Watch Stealth', color: 'text-sky-300', bg: 'bg-sky-950/50', border: 'border-sky-700/60' }
-  }
-  return null
+const STEALTH_STYLE: Record<string, { label: string; color: string; bg: string; border: string }> = {
+  Elite:  { label: 'Elite Stealth',  color: 'text-amber-300',  bg: 'bg-amber-950',  border: 'border-amber-700/60' },
+  Strong: { label: 'Strong Stealth', color: 'text-purple-300', bg: 'bg-purple-950', border: 'border-purple-700/60' },
+  Watch:  { label: 'Watch Stealth',  color: 'text-sky-300',    bg: 'bg-sky-950',    border: 'border-sky-700/60' },
 }
 
-function BuildupCard({ r, onSymbolClick }: { r: BuildupRow; onSymbolClick: (sym: string) => void }) {
+function BuildupCard({ r, stealthDay, onSymbolClick }: { r: BuildupRow; stealthDay?: string | null; onSymbolClick: (sym: string) => void }) {
   const m = SIGNAL_META[r.signal_type] || SIGNAL_META.LONG_BUILDUP
-  const stealth = getStealthTier(r.cumulative_oi_pct, r.cumulative_price_pct)
+  const stealth = r.stealth_tier ? STEALTH_STYLE[r.stealth_tier] : null
 
   return (
     <div className={`rounded-xl border ${stealth ? stealth.border : m.border} ${m.bg} p-4 relative`}>
@@ -97,6 +91,8 @@ function BuildupCard({ r, onSymbolClick }: { r: BuildupRow; onSymbolClick: (sym:
           </button>
           <p className="text-sm text-gray-300 mt-0.5">₹{fmtCmp(r.close_price)}</p>
           {r.sector && <p className="text-[10px] text-gray-500 mt-0.5">{r.sector}</p>}
+          {stealthDay && <p className="text-[11px] text-purple-300 mt-1">Also in Positional Stealth {stealthDay}</p>}
+          {r.new_fno && <p className="text-[11px] text-sky-300 mt-1">New in F&amp;O since {fmtDate(r.new_fno)}: OI started near zero</p>}
         </div>
         <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${m.color} ${m.badgeBg}`}>
           {m.icon} {r.signal_label}
@@ -179,6 +175,18 @@ export default function OIBuildupPeriod() {
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [corpAction, setCorpAction] = useState(false)
 
+  // Stocks in Positional's own Stealth list right now. Read once in the background; the page works without it.
+  const [posStealth, setPosStealth] = useState<{ day: string; names: Set<string> } | null>(null)
+  useEffect(() => {
+    fetch(`${API}/positional-intelligence`).then(x => x.json()).then(j => {
+      if (!Array.isArray(j?.stealth_all) || !j?.date) return
+      const d = String(j.date).slice(0, 10)
+      const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+      setPosStealth({ day: d === today ? 'today' : `on ${fmtDate(d)}`, names: new Set(j.stealth_all.map((x: { symbol: string }) => x.symbol)) })
+    }).catch(() => {})
+  }, [])
+  const stealthDay = (sym: string) => (posStealth?.names.has(sym) ? posStealth.day : null)
+
   const runSearch = useCallback(async (sym: string, p: string) => {
     const s = sym.trim().toUpperCase()
     if (!s) return
@@ -201,24 +209,28 @@ export default function OIBuildupPeriod() {
 
   const clearSearch = () => { setSearched(null); setSearchRow(null); setSuggestions([]); setCorpAction(false); setQuery('') }
 
-  const fetchData = useCallback(async (p: string, sec: string) => {
+  const reqNo = useRef(0)  // a slow earlier answer must not replace a newer one
+  const fetchData = useCallback(async (p: string, sec: string, st: boolean) => {
+    const me = ++reqNo.current
     setLoading(true)
     try {
-      const res = await fetch(`${API}/oi-buildup-period?period=${p}${sec !== 'all' ? `&sector=${encodeURIComponent(sec)}` : ''}`)
+      const res = await fetch(`${API}/oi-buildup-period?period=${p}${sec !== 'all' ? `&sector=${encodeURIComponent(sec)}` : ''}${st ? '&stealth=1' : ''}`)
       const json = await res.json()
+      if (me !== reqNo.current) return
       setData(json)
     } catch (e) {
       console.error(e)
     }
-    setLoading(false)
+    if (me === reqNo.current) setLoading(false)
   }, [])
 
-  useEffect(() => { fetchData(period, sector) }, [period, sector, fetchData])
+  const stealthOnly = filter === 'STEALTH'  // the server looks through every stock for this one, not only the 30 biggest OI moves
+  useEffect(() => { fetchData(period, sector, stealthOnly) }, [period, sector, stealthOnly, fetchData])
   useEffect(() => { if (searched) runSearch(searched, period) }, [period])  // keep the searched stock in step with Weekly/Monthly
 
   const filtered = (data?.results || []).filter(r => {
     if (filter === 'all') return true
-    if (filter === 'STEALTH') return getStealthTier(r.cumulative_oi_pct, r.cumulative_price_pct) !== null
+    if (filter === 'STEALTH') return !!r.stealth_tier
     return r.signal_type === filter
   })
 
@@ -335,7 +347,7 @@ export default function OIBuildupPeriod() {
               <div className="h-32 md:w-1/3 bg-gray-900/40 rounded-xl animate-pulse" />
             ) : searchRow ? (
               <div className="md:w-1/3">
-                <BuildupCard r={searchRow} onSymbolClick={setHistorySymbol} />
+                <BuildupCard r={searchRow} stealthDay={stealthDay(searchRow.symbol)} onSymbolClick={setHistorySymbol} />
                 {(searchRow.signal_type === 'NEUTRAL' || Math.abs(searchRow.cumulative_oi_pct) < 2) && (
                   <p className="text-[11px] text-gray-500 mt-2">This stock is not in the list below: its OI move is under ±2% or has no clear signal in this period.</p>
                 )}
@@ -387,10 +399,16 @@ export default function OIBuildupPeriod() {
                 filter === f ? 'bg-white text-gray-900 border-white' : 'bg-gray-900/40 text-gray-400 border-gray-800 hover:text-white'
               }`}
             >
-              {f === 'all' ? 'All' : f === 'STEALTH' ? '🕵️ Stealth' : (SIGNAL_META[f]?.icon + ' ' + f.replace('_', ' '))}
+              {f === 'all' ? 'All' : f === 'STEALTH' ? `🕵️ Stealth${data?.stealth_total ? ` (${data.stealth_total})` : ''}` : (SIGNAL_META[f]?.icon + ' ' + f.replace('_', ' '))}
             </button>
           ))}
         </div>
+
+        {stealthOnly && (
+          <p className="text-xs text-gray-300 bg-gray-900/40 border border-gray-800 rounded-lg px-3 py-2 mb-6">
+            OI has been added over this period while the price is still close to where it started. It shows where positions are building quietly, not which way the price will move.
+          </p>
+        )}
 
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -402,13 +420,13 @@ export default function OIBuildupPeriod() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {filtered.map(r => <BuildupCard key={r.symbol} r={r} onSymbolClick={setHistorySymbol} />)}
+            {filtered.map(r => <BuildupCard key={r.symbol} r={r} stealthDay={stealthDay(r.symbol)} onSymbolClick={setHistorySymbol} />)}
           </div>
         )}
 
         <div className="mt-8 bg-gray-900/20 border border-gray-800/40 rounded-xl p-4">
           <p className="text-xs text-gray-600">
-            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across {period === 'weekly' ? 'the 5 trading day window' : 'the period shown above'} to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement; use the search box to check any other stock.{period === 'weekly' ? ' The window is always the full last 5 trading sessions; other sites may start from the new series after expiry, so their numbers can differ in expiry weeks.' : ''} For educational purposes only — not investment advice.
+            <span className="text-gray-400 font-semibold">How this works:</span> Daily FUT OI % changes are compounded (not simply summed) across {period === 'weekly' ? 'the 5 trading day window' : 'the period shown above'} to get a true cumulative change. The list shows the top 30 symbols with at least ±2% cumulative OI movement (Stealth looks through all F&O stocks); use the search box to check any other stock.{period === 'weekly' ? ' The window is always the full last 5 trading sessions; other sites may start from the new series after expiry, so their numbers can differ in expiry weeks.' : ''} For educational purposes only — not investment advice.
           </p>
         </div>
       </div>

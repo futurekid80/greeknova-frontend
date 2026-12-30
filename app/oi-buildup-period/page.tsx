@@ -36,6 +36,7 @@ interface BuildupData {
   rollover_week?: boolean
   stealth_total?: number
   series_bridge?: boolean
+  oi_months?: { to: string; months: string }[]
 }
 
 const SIGNAL_META: Record<string, { color: string; bg: string; border: string; icon: string; badgeBg: string }> = {
@@ -62,6 +63,10 @@ function fmtCmp(n: number) {
 
 function fmtDate(d: string) {
   return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+}
+
+function noteDate(d: string) {
+  return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 }
 
 const STEALTH_STYLE: Record<string, { label: string; color: string; bg: string; border: string }> = {
@@ -282,7 +287,13 @@ export default function OIBuildupPeriod() {
 
         {data?.series_bridge && (
           <p className="text-xs text-amber-300/90 bg-amber-950/20 border border-amber-800/40 rounded-lg px-3 py-2 mb-4">
-            A new series has just started, so this view looks back across the expiry and shows OI change near + next month combined until there are enough trading days in the new series.
+            {data.results[0] && data.oi_months?.length === 2 ? (
+              <>{noteDate(data.results[0].start_date)} to {noteDate(data.results[0].end_date)}. OI is {data.oi_months[0].months} contracts up to the {noteDate(data.oi_months[0].to)} expiry, and {data.oi_months[1].months} after it.</>
+            ) : data.results[0] && data.oi_months?.length === 1 ? (
+              <>{noteDate(data.results[0].start_date)} to {noteDate(data.results[0].end_date)}. OI is {data.oi_months[0].months} contracts together.</>
+            ) : (
+              <>A new series has just started, so this view looks back across the expiry and shows OI change near + next month combined until there are enough trading days in the new series.</>
+            )}
           </p>
         )}
 

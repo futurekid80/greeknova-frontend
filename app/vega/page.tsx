@@ -62,6 +62,51 @@ type VrpCandidate = {
   iv_percentile: number | null
   iv_percentile_sessions: number
 }
+interface OiLevel { strike: number; oi: number; points_away: number; pct_away: number; oi_change_60m_pct: number | null }
+interface OiLevels { resistance: { nearby: OiLevel; largest: OiLevel }; support: { nearby: OiLevel; largest: OiLevel }; reach: number }
+const CLOSE_PCT = 0.25  // within this % of the strike counts as "close"
+const lakh = (n: number) => `${(n / 100000).toLocaleString('en-IN', { maximumFractionDigits: 1 })} lakh`
+
+// Where option positions are heaviest around the index. Context only: heavy OI held no better than other strikes in past data.
+function OiLevelsCard({ levels, past, spot, symbol }: { levels: OiLevels; past?: { days: number; resistance: number; support: number } | null; spot: number; symbol: string }) {
+  const s = levels.support.nearby, r = levels.resistance.nearby
+  const span = r.strike - s.strike
+  const pos = span > 0 ? Math.min(100, Math.max(0, ((spot - s.strike) / span) * 100)) : 50
+  const closeTo = [s.pct_away <= CLOSE_PCT ? { l: s, w: 'support' } : null, r.pct_away <= CLOSE_PCT ? { l: r, w: 'resistance' } : null]
+    .filter((x): x is { l: OiLevel; w: string } => !!x).sort((a, b) => a.l.points_away - b.l.points_away)[0]
+  const block = (l: OiLevel, title: string, color: string, dir: string, right: boolean) => (
+    <div className={right ? 'text-right' : ''}>
+      <p className={`text-[11px] font-semibold ${color}`}>{title}</p>
+      <p className="text-xl font-black text-white">{l.strike.toLocaleString('en-IN')}</p>
+      <p className="text-xs text-gray-300">{fmt(l.points_away, 0)} pts {dir} ({fmt(l.pct_away, 1)}%)</p>
+      <p className="text-[11px] text-gray-500">OI {lakh(l.oi)}{l.oi_change_60m_pct !== null ? ` · ${l.oi_change_60m_pct > 0 ? '+' : ''}${fmt(l.oi_change_60m_pct, 1)}% in 60 min` : ''}</p>
+    </div>
+  )
+  const far = [levels.support.largest.strike !== s.strike ? `${levels.support.largest.strike.toLocaleString('en-IN')} put (${lakh(levels.support.largest.oi)})` : null,
+    levels.resistance.largest.strike !== r.strike ? `${levels.resistance.largest.strike.toLocaleString('en-IN')} call (${lakh(levels.resistance.largest.oi)})` : null].filter(Boolean)
+  return (
+    <div className="mb-5 rounded-xl border border-gray-800 bg-gray-900/40 px-4 py-3">
+      <div className="flex items-center gap-2 flex-wrap mb-3">
+        <p className="text-sm font-bold">OI support and resistance</p>
+        {closeTo && <span className="text-[11px] px-2 py-0.5 rounded border bg-amber-950/60 text-amber-400 border-amber-900/50">{symbol} is close to {closeTo.l.strike.toLocaleString('en-IN')} {closeTo.w}</span>}
+      </div>
+      <div className="flex items-start justify-between gap-4">
+        {block(s, 'Support (put OI)', 'text-rose-400', 'below', false)}
+        {block(r, 'Resistance (call OI)', 'text-sky-400', 'above', true)}
+      </div>
+      <div className="relative mt-8 mb-2 h-1.5 rounded-full bg-gradient-to-r from-rose-500/50 via-gray-700 to-sky-500/50">
+        <div className="absolute -top-1 h-3.5 w-1 rounded bg-white" style={{ left: `calc(${pos}% - 2px)` }} />
+        <span className="absolute -top-6 text-[11px] font-semibold text-white whitespace-nowrap" style={{ left: `${pos}%`, transform: `translateX(-${pos}%)` }}>{symbol} {fmt(spot, 0)}</span>
+      </div>
+      {far.length > 0 && <p className="text-xs text-gray-400 mt-3">Largest OI further out: {far.join(' · ')}</p>}
+      <p className="text-[11px] text-gray-500 mt-1">
+        Shows where option positions are heaviest, not where {symbol} will stop.
+        {past ? ` On ${past.days} past days, ${symbol} finished beyond the resistance ${past.resistance}% of the time by expiry, and beyond the support ${past.support}%. Other strikes at the same distance did about the same.` : ''}
+      </p>
+    </div>
+  )
+}
+
 type VrpScan = {
   symbol: string
   expiry: string
@@ -78,6 +123,8 @@ type VrpScan = {
   lookback_minutes: number
   zone_pct: number
   weekend_theta_note: string | null
+  oi_levels?: OiLevels | null
+  oi_levels_past?: { days: number; resistance: number; support: number } | null
   call_wall: number | null
   call_wall_status: 'HOLDING' | 'ERODING' | null
   put_wall: number | null
@@ -220,12 +267,12 @@ function VrpScanner() {
     if (!status || !wallStrike) return null
     // A wall the index has already gone past is not holding anything
     if (data?.spot && (side === 'call' ? data.spot > wallStrike : data.spot < wallStrike)) {
-      return <span className="text-[10px] px-2 py-0.5 rounded border bg-amber-950/60 text-amber-400 border-amber-900/50">Wall {wallStrike} crossed</span>
+      return <span className="text-[10px] px-2 py-0.5 rounded border bg-amber-950/60 text-amber-400 border-amber-900/50">Gamma wall {wallStrike} crossed</span>
     }
     const cls = status === 'HOLDING' ? 'bg-emerald-950/60 text-emerald-400 border-emerald-900/50' : 'bg-red-950/60 text-red-400 border-red-900/50'
     return (
       <span className={`text-[10px] px-2 py-0.5 rounded border ${cls}`}>
-        Wall {wallStrike} {status === 'HOLDING' ? 'holding' : 'eroding'}
+        Gamma wall {wallStrike} {status === 'HOLDING' ? 'holding' : 'eroding'}
       </span>
     )
   }
@@ -342,6 +389,11 @@ function VrpScanner() {
       <tr className="border-t border-gray-800/70 hover:bg-gray-900/40">
         <td className="px-2 py-2.5 font-bold text-white">
           {c.strike}
+          {(() => {
+            const side = data?.oi_levels ? (c.option_type === 'CE' ? data.oi_levels.resistance : data.oi_levels.support) : null
+            const tag = !side ? null : c.strike === side.nearby.strike ? (c.option_type === 'CE' ? 'OI resistance' : 'OI support') : c.strike === side.largest.strike ? 'Largest OI' : null
+            return tag ? <span className={`block text-[10px] font-semibold whitespace-nowrap ${c.option_type === 'CE' ? 'text-sky-400' : 'text-rose-400'}`}>{tag}</span> : null
+          })()}
         </td>
         <td className="px-2 py-2.5 text-right text-gray-400">{c.pct_from_spot > 0 ? '+' : ''}{fmt(c.pct_from_spot, 1)}%</td>
         <td className="px-2 py-2.5 text-right text-white font-semibold">₹{fmt(c.premium, 1)}</td>
@@ -511,6 +563,8 @@ function VrpScanner() {
             </div>
           )}
 
+          {data.oi_levels && <OiLevelsCard levels={data.oi_levels} past={data.oi_levels_past} spot={data.spot} symbol={symbol} />}
+
           <div className="flex flex-wrap gap-5 mb-3">
             {renderTable('Call side (resistance)', data.ce_candidates, 'text-sky-400', data.call_wall, data.call_wall_status, data.ce_groups)}
             {renderTable('Put side (support)', data.pe_candidates, 'text-rose-400', data.put_wall, data.put_wall_status, data.pe_groups)}
@@ -534,7 +588,8 @@ function VrpScanner() {
               <li><b>IV Δ 60m:</b> how many vol points this exact strike&apos;s IV has moved in the last hour. A positive jump with no matching realized-vol move is a fresh spike — often the richest, freshest premium, and the kind that tends to fade.</li>
               <li><b>IV %ile:</b> where today&apos;s IV for this exact strike sits versus its own recent history — P80 means this strike&apos;s IV is richer than 80% of its own last ~30 sessions. Context, not a verdict: a strike can have a modest VRP but still be unusually rich FOR ITSELF, which a flat VRP number alone won&apos;t show. Needs 10+ sessions of history to show a number — shows "collecting" until then, since this is a brand-new data series starting today.</li>
               <li><b className="text-sky-300">PoP:</b> probability this strike expires worthless (the risk-neutral chance spot doesn&apos;t cross it by expiry) — the other half of the decision VRP alone doesn&apos;t answer: rich premium on a strike with low PoP is a different trade than rich premium on a safe one.</li>
-              <li><b>Wall holding / eroding / crossed:</b> crossed means the index is already past that wall. Otherwise it shows whether the nearby gamma wall this side leans on has been stable or drifting toward spot recently. A strike behind an eroding wall is riskier than the same VRP behind a wall that&apos;s holding — needs a little trading history to accumulate before it shows a verdict. Only shown for the nearest expiry — gamma walls are tracked for the front week, so a wall reading wouldn&apos;t mean much for a far-dated expiry.</li>
+              <li><b>OI support and resistance:</b> the call strike above and the put strike below the index with the most OI, within the move the option premium is pricing until expiry. The largest OI further out is listed separately. It is a map of where positions are heavy, not a level that must hold.</li>
+              <li><b>Gamma wall holding / eroding / crossed:</b> crossed means the index is already past that wall. Otherwise it shows whether the nearby gamma wall this side leans on has been stable or drifting toward spot recently. A strike behind an eroding wall is riskier than the same VRP behind a wall that&apos;s holding — needs a little trading history to accumulate before it shows a verdict. Only shown for the nearest expiry — gamma walls are tracked for the front week, so a wall reading wouldn&apos;t mean much for a far-dated expiry.</li>
               <li><b>Expiry tabs:</b> when the nearest weekly looks quiet, flip to a later expiry above — a further-dated series can still be showing real VRP worth a look.</li>
               <li><b className="text-amber-400">Gap + IV Spike:</b> tracks two separate moves off yesterday&apos;s close — the gap at open (fixed once the day starts) and where spot sits right now (updates all day, polled every 3 min), so a quiet open that slides into a real move by afternoon still gets caught, not just a move visible at 9:15am. Flags "GAP + IV SPIKE" only when either move is real (not normal daily drift) <i>and</i> at least one strike&apos;s IV is unusually rich versus its own recent history — the setup some sellers watch for to short into panic premium before it mean-reverts. This is context, not a signal to act on — still passive by design; no alert/auto-trade, and it won&apos;t yet say how IV has historically behaved after a move like this since that history only started being recorded today.</li>
               <li><b>Vol smile:</b> plots IV across the whole OTM ladder so you can see the actual shape — a flat line means skew alone explains the VRP spread; a kink at one strike means something specific is happening there, worth a second look before trusting that strike's number on its own.</li>

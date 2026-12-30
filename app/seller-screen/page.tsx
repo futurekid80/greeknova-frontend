@@ -4,8 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Navbar from '@/components/Navbar'
 import ResultBadge from '@/components/ResultBadge'
+import { supabase, getSessionCached } from '@/lib/supabase'
 
 const API = 'https://api.greeknova.com'
+// Dec 30 2026: the V1/V2/V2.1 comparison is internal testing, so only the owner sees it
+const OWNER_EMAIL = 'megha.jethmalani@gmail.com'
 
 type Row = {
   symbol: string
@@ -148,23 +151,25 @@ function invertedWall(wallStrike: number | null | undefined, cmp: number, side: 
 // review ask) so it doesn't disappear the moment a candidate is picked —
 // Range Score V1/V2, market stress level, verdict and gamma regime, plus
 // wall-quality flags, all read-only/informational on the other end.
-function strategyLink(r: Scored & { verdict: Verdict }, stress: MarketStress, asOf: string) {
+function strategyLink(r: Scored & { verdict: Verdict }, stress: MarketStress, asOf: string, internal = false) {
   const params = new URLSearchParams({ symbol: r.symbol })
   if (r.call_wall_strike) params.set('sellCE', String(r.call_wall_strike))
   if (r.put_wall_strike) params.set('sellPE', String(r.put_wall_strike))
   params.set('rv1', String(Math.round(r.rScore * 100)))
-  params.set('rv2', String(Math.round(r.rScoreV2 * 100)))
-  params.set('rv2ver', RANGE_SCORE_V2_VERSION)
-  // V2.1 (Oct 12 2026, shadow): rv21 is omitted entirely when the score is
-  // null (UNKNOWN — no usable component data), rather than passing a
-  // misleading placeholder number through the URL.
-  if (r.rScoreV2_1 !== null) {
-    params.set('rv21', String(Math.round(r.rScoreV2_1 * 100)))
-    params.set('rv21q', r.rQualityV2_1)
-  } else {
-    params.set('rv21q', 'UNKNOWN')
+  if (internal) {
+    params.set('rv2', String(Math.round(r.rScoreV2 * 100)))
+    params.set('rv2ver', RANGE_SCORE_V2_VERSION)
+    // V2.1 (Oct 12 2026, shadow): rv21 is omitted entirely when the score is
+    // null (UNKNOWN — no usable component data), rather than passing a
+    // misleading placeholder number through the URL.
+    if (r.rScoreV2_1 !== null) {
+      params.set('rv21', String(Math.round(r.rScoreV2_1 * 100)))
+      params.set('rv21q', r.rQualityV2_1)
+    } else {
+      params.set('rv21q', 'UNKNOWN')
+    }
+    params.set('rv21ver', RANGE_SCORE_V2_1_VERSION)
   }
-  params.set('rv21ver', RANGE_SCORE_V2_1_VERSION)
   if (asOf) params.set('asOf', asOf)
   params.set('verdict', r.verdict.label)
   if (r.regime) params.set('gamma', r.regime === 'LONG_GAMMA' ? 'Long' : 'Short')
@@ -180,14 +185,14 @@ function strategyLink(r: Scored & { verdict: Verdict }, stress: MarketStress, as
   return `/strategy-builder?${params.toString()}`
 }
 
-function exportCsv(list: (Scored & { verdict: Verdict })[], totalRows: number, filterSummary: string, stress: MarketStress, asOf: string) {
+function exportCsv(list: (Scored & { verdict: Verdict })[], totalRows: number, filterSummary: string, stress: MarketStress, asOf: string, internal = false) {
   const headers = [
     'Symbol', 'CMP', 'Verdict', 'Score', 'DTE', 'IV/RV', 'Decay %/day', 'IV Percentile', '1SD Move %',
     'Gamma Regime', 'To Flip %',
     'Put Wall (support)', 'Put Wall Quality', 'Call Wall (resistance)', 'Call Wall Quality',
     'Call Beyond 1SD Strike', 'Call Beyond 1SD Prob ITM %', 'Call Beyond 1SD Premium/Lot',
     'Put Beyond 1SD Strike', 'Put Beyond 1SD Prob ITM %', 'Put Beyond 1SD Premium/Lot',
-    'Range Score V1 (live)', 'Range V1 Flags',
+    'Range Score', 'Range Flags',
     `Range Score V2 (shadow ${RANGE_SCORE_V2_VERSION}, stock-specific only)`, 'Range V2 Flags',
     `Range Score V2.1 (shadow ${RANGE_SCORE_V2_1_VERSION}, continuous scoring)`, 'Range V2.1 Data Quality', 'Range V2.1 Flags',
     'Market Stress (shared, all rows)',
@@ -222,8 +227,11 @@ function exportCsv(list: (Scored & { verdict: Verdict })[], totalRows: number, f
   // whatever filters happen to be active, with no record of it in the file
   // itself, reads like a data gap later -- "218 vs 168 instruments, why?"
   // is unanswerable from the CSV alone otherwise.
-  const coverageLine = [`# Exported ${list.length} of ${totalRows} total instruments scanned, data as of ${asOf || 'unknown time'} IST. Active filters: ${filterSummary || 'none'}. Range Score V1 still drives all live filters/presets; V2 (${RANGE_SCORE_V2_VERSION}) and V2.1 (${RANGE_SCORE_V2_1_VERSION}) are shadow-mode only, for comparison — treat any saved V2/V2.1 numbers as tied to their formula version and this timestamp, since opening-range/OI-skew/max-pain-drift inputs are intraday and the weights may be recalibrated later. A blank V2.1 cell means UNKNOWN (insufficient data that session), not a zero or a perfect score.`]
-  const lines = [coverageLine, headers, ...rows].map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+  const keep = headers.map((h) => internal || !/V2/.test(h))
+  const pick = (row: unknown[]) => row.filter((_, k) => keep[k])
+  const note = internal ? ` Range Score V1 drives all filters; V2 (${RANGE_SCORE_V2_VERSION}) and V2.1 (${RANGE_SCORE_V2_1_VERSION}) are for comparison only. A blank V2.1 cell means not enough data.` : ''
+  const coverageLine = [`# Exported ${list.length} of ${totalRows} total instruments scanned, data as of ${asOf || 'unknown time'} IST. Active filters: ${filterSummary || 'none'}.${note} Informational only, not investment advice.`]
+  const lines = [coverageLine, pick(headers), ...rows.map(pick)].map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -484,14 +492,14 @@ function marketStress(vixChangePct: number | null | undefined): MarketStress {
   if (vixChangePct >= 5) {
     return {
       level: 'ELEVATED', label: `Elevated — VIX up ${fmt(vixChangePct, 1)}% today`,
-      guidance: 'Market-wide stress is high. Reduce size on fresh non-directional entries across every stock, not just the ones flagged individually — this is a shared condition, not a stock-specific one.',
+      guidance: 'Market-wide volatility is rising fast. This affects every stock today, not just the ones flagged below, and large moves become more likely.',
       cls: 'bg-red-950/40 text-red-300 border-red-900/50', emoji: '🔴',
     }
   }
   if (vixChangePct >= 3) {
     return {
       level: 'WATCH', label: `Watch — VIX up ${fmt(vixChangePct, 1)}% today`,
-      guidance: 'Market-wide stress is building. Size new non-directional entries a notch smaller than usual; no action needed on existing positions yet.',
+      guidance: 'Market-wide volatility is building. This affects every stock today, not just the ones flagged below.',
       cls: 'bg-amber-950/40 text-amber-300 border-amber-900/50', emoji: '🟡',
     }
   }
@@ -528,9 +536,9 @@ function scoreRow(r: Row): Scored {
 const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']
 
 function rVerdict(rScore: number): { label: string; action: string; cls: string; emoji: string } {
-  if (rScore >= 0.7) return { label: 'Range holding', action: 'Normal sizing for non-directional positions', cls: 'bg-emerald-950/40 text-emerald-300 border-emerald-900/50', emoji: '🟢' }
-  if (rScore >= 0.4) return { label: 'Range wobbling', action: 'Reduce size on fresh non-directional entries; tighten stops on existing ones', cls: 'bg-amber-950/40 text-amber-300 border-amber-900/50', emoji: '🟡' }
-  return { label: 'Range at risk', action: 'Avoid fresh non-directional entries; consider trimming existing ones toward breakeven', cls: 'bg-red-950/40 text-red-300 border-red-900/50', emoji: '🔴' }
+  if (rScore >= 0.7) return { label: 'Range holding', action: 'The index is staying inside its usual range for the day so far.', cls: 'bg-emerald-950/40 text-emerald-300 border-emerald-900/50', emoji: '🟢' }
+  if (rScore >= 0.4) return { label: 'Range wobbling', action: 'Some signs that the index may not stay inside its range today.', cls: 'bg-amber-950/40 text-amber-300 border-amber-900/50', emoji: '🟡' }
+  return { label: 'Range at risk', action: 'Several signs that the index is moving out of its range today.', cls: 'bg-red-950/40 text-red-300 border-red-900/50', emoji: '🔴' }
 }
 
 type Verdict = {
@@ -552,7 +560,7 @@ function verdictFor(r: Scored): Verdict {
   if (r.liq_thin) {
     return {
       type: 'caution', emoji: '⚪', label: 'Caution: thin liquidity',
-      reason: 'Low ATM volume at this strike — fills may be poor and spreads wide. Trade smaller size or use limit orders.',
+      reason: 'Low ATM volume at this strike — fills may be poor and spreads wide.',
       cls: 'bg-gray-800/60 text-gray-300 border-gray-700',
     }
   }
@@ -578,10 +586,10 @@ function verdictFor(r: Scored): Verdict {
   if (r.term_state === 'FRONT_CHEAP') { buyCount++; reasons.push('near-expiry IV is cheap versus next month') }
 
   if (sellCount >= 2 && sellCount > buyCount) {
-    return { type: 'sellers', emoji: '🟢', label: 'Favors sellers', reason: reasons.slice(0, 2).join('; ') + '.', cls: 'bg-emerald-950/40 text-emerald-300 border-emerald-900/50' }
+    return { type: 'sellers', emoji: '🟢', label: 'Rich premium', reason: reasons.slice(0, 2).join('; ') + '.', cls: 'bg-emerald-950/40 text-emerald-300 border-emerald-900/50' }
   }
   if (buyCount >= 2 && buyCount > sellCount) {
-    return { type: 'buyers', emoji: '🔵', label: 'Favors buyers', reason: reasons.slice(0, 2).join('; ') + '.', cls: 'bg-sky-950/40 text-sky-300 border-sky-900/50' }
+    return { type: 'buyers', emoji: '🔵', label: 'Cheap premium', reason: reasons.slice(0, 2).join('; ') + '.', cls: 'bg-sky-950/40 text-sky-300 border-sky-900/50' }
   }
   return {
     type: 'neutral', emoji: '⚪', label: 'Neutral / mixed',
@@ -592,6 +600,13 @@ function verdictFor(r: Scored): Verdict {
 
 export default function SellerScreenPage() {
   const [rows, setRows] = useState<Row[]>([])
+  const [isOwner, setIsOwner] = useState(false)
+  useEffect(() => {
+    const check = (email?: string | null) => setIsOwner((email || '').toLowerCase().trim() === OWNER_EMAIL)
+    getSessionCached().then(({ data: { session } }) => { if (session) check(session.user?.email) }).catch(() => {})
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, sess) => check(sess?.user?.email))
+    return () => subscription.unsubscribe()
+  }, [])
   const [asOf, setAsOf] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -830,11 +845,11 @@ export default function SellerScreenPage() {
         <div>
           <h1 className="text-2xl font-black text-white">Premium Conditions Screen</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Gamma, Theta and Vega combined into a plain verdict for each stock — favors sellers, favors buyers, or a caution/event flag. Nearest active expiry.
+            Gamma, Theta and Vega combined into one plain label for each stock: rich premium, cheap premium, or a caution/event flag. Nearest active expiry.
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => exportCsv(shown, rows.length, filterSummary, stress, asOf)} className="px-4 py-2 rounded-lg border border-gray-700 text-sm text-gray-300 hover:border-gray-500">Export CSV</button>
+          <button onClick={() => exportCsv(shown, rows.length, filterSummary, stress, asOf, isOwner)} className="px-4 py-2 rounded-lg border border-gray-700 text-sm text-gray-300 hover:border-gray-500">Export CSV</button>
           <button onClick={load} className="px-4 py-2 rounded-lg border border-gray-700 text-sm text-gray-300 hover:border-gray-500">Refresh</button>
         </div>
       </div>
@@ -871,15 +886,15 @@ export default function SellerScreenPage() {
                     <p className="text-xs mt-2 opacity-75">{worst.rReasons.join(' · ')}</p>
                   )}
                 </div>
-                <p className="text-[11px] opacity-60 whitespace-nowrap">Range Confidence V1 (live) · not a recommendation, a data read</p>
+                <p className="text-[11px] opacity-60 whitespace-nowrap">Range score · not a recommendation, a data read</p>
               </div>
             </div>
           )}
           <div className="flex items-center gap-2 flex-wrap mb-3">
-            <span className="text-[11px] text-gray-500 mr-1">Show for:</span>
-            <button className={chip(audience === 'ALL')} onClick={() => setAudience('ALL')}>Everyone</button>
-            <button className={chip(audience === 'SELLERS')} onClick={() => setAudience('SELLERS')}>🟢 Sellers</button>
-            <button className={chip(audience === 'BUYERS')} onClick={() => setAudience('BUYERS')}>🔵 Buyers</button>
+            <span className="text-[11px] text-gray-500 mr-1">Show:</span>
+            <button className={chip(audience === 'ALL')} onClick={() => setAudience('ALL')}>All stocks</button>
+            <button className={chip(audience === 'SELLERS')} onClick={() => setAudience('SELLERS')}>🟢 Hide cheap premium</button>
+            <button className={chip(audience === 'BUYERS')} onClick={() => setAudience('BUYERS')}>🔵 Hide rich premium</button>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap mb-3">
@@ -930,7 +945,7 @@ export default function SellerScreenPage() {
             </div>
           </details>
 
-          {v1v2Compare && (
+          {isOwner && v1v2Compare && (
             <details className="mb-4 rounded-lg border border-gray-800 bg-[#0c0c16] p-4 text-xs text-gray-400">
               <summary className="cursor-pointer text-gray-300 font-semibold">Range Score V1 vs V2 — shadow comparison ({v1v2Compare.n} stocks)</summary>
               <div className="mt-3 space-y-3">
@@ -966,7 +981,7 @@ export default function SellerScreenPage() {
             </details>
           )}
 
-          {v1v2Compare && (
+          {isOwner && v1v2Compare && (
             <details className="mb-4 rounded-lg border border-gray-800 bg-[#0c0c16] p-4 text-xs text-gray-400">
               <summary className="cursor-pointer text-gray-300 font-semibold">Range Score V2.1 — continuous scoring, shadow comparison ({v1v2Compare.n} stocks)</summary>
               <div className="mt-3 space-y-3">
@@ -1013,9 +1028,9 @@ export default function SellerScreenPage() {
                   <th className={th}>Put beyond 1SD</th>
                   {more && <th className={th} onClick={() => sortBy('atm_vol_lots')}>ATM vol (lots){arrow('atm_vol_lots')}</th>}
                   <th className={th}>Gamma</th>
-                  <th className={th} onClick={() => sortBy('rScore')} title="Range Score V1 (live — drives all filters/presets today). Combines VIX move (shared market-wide, so it can cap every stock on a high-VIX day), opening-range break, OI skew, max-pain drift and DTE — separate from the richness/decay/gamma score above. See Market Stress banner for the VIX read on its own.">Range V1{arrow('rScore')}</th>
-                  {more && <th className={th} onClick={() => sortBy('rScoreV2')} title="Range Score V2 (shadow mode — not live, does not drive any filter yet). Stock-specific only: opening-range break, OI skew, max-pain drift and DTE. VIX is intentionally excluded here and shown instead as the separate Market Stress banner above.">Range V2 (shadow){arrow('rScoreV2')}</th>}
-                  {more && <th className={th} onClick={() => sortBy('rScoreV2_1')} title="Range Score V2.1 (shadow mode — not live). Same three V2 components, but continuous/graduated instead of binary thresholds, to relieve V2's ceiling-clustering. '—' means UNKNOWN: no usable data for any component today, never a silently-clean score.">Range V2.1 (shadow){arrow('rScoreV2_1')}</th>}
+                  <th className={th} onClick={() => sortBy('rScore')} title="Range score: how likely today's range is to hold. Combines VIX move (shared market-wide, so it can cap every stock on a high-VIX day), opening-range break, OI skew, max-pain drift and DTE — separate from the richness/decay/gamma score above. See Market Stress banner for the VIX read on its own.">Range score{arrow('rScore')}</th>
+                  {more && isOwner && <th className={th} onClick={() => sortBy('rScoreV2')} title="Range Score V2 (shadow mode — not live, does not drive any filter yet). Stock-specific only: opening-range break, OI skew, max-pain drift and DTE. VIX is intentionally excluded here and shown instead as the separate Market Stress banner above.">Range V2 (shadow){arrow('rScoreV2')}</th>}
+                  {more && isOwner && <th className={th} onClick={() => sortBy('rScoreV2_1')} title="Range Score V2.1 (shadow mode — not live). Same three V2 components, but continuous/graduated instead of binary thresholds, to relieve V2's ceiling-clustering. '—' means UNKNOWN: no usable data for any component today, never a silently-clean score.">Range V2.1 (shadow){arrow('rScoreV2_1')}</th>}
                   <th className={th + ' !text-left'} title="Strikes carrying the most gamma-weighted OI on each side — candidates to research, not a recommendation to sell there. ✍️writing means fresh OI is still being added today (actively defended); ⚠stale means it's unwinding. ⚠1SD means the strike sits inside this stock's own expected move, no real safety margin. ⚠WRONG SIDE means the wall landed on the wrong side of spot entirely (a 'put wall' above price, say) — treat as a data flag, not support/resistance.">Candidate strikes</th>
                   <th className={th} onClick={() => sortBy('pct_to_flip')}>To flip %{arrow('pct_to_flip')}</th>
                   <th className={th + ' !text-left'}>Flags</th>
@@ -1050,12 +1065,12 @@ export default function SellerScreenPage() {
                     <td className="px-3 py-2.5 text-right whitespace-nowrap" title={r.rReasons.length ? r.rReasons.join(' · ') : 'No range-risk flags right now'}>
                       <span className={dot(r.rScore)}>● </span>{Math.round(r.rScore * 100)}
                     </td>
-                    {more && (
+                    {more && isOwner && (
                       <td className="px-3 py-2.5 text-right whitespace-nowrap" title={r.rReasonsV2.length ? r.rReasonsV2.join(' · ') : 'No stock-specific range-risk flags right now'}>
                         <span className={dot(r.rScoreV2)}>● </span>{Math.round(r.rScoreV2 * 100)}
                       </td>
                     )}
-                    {more && (
+                    {more && isOwner && (
                       <td className="px-3 py-2.5 text-right whitespace-nowrap" title={r.rScoreV2_1 === null ? 'UNKNOWN — no usable data for any of the three V2.1 components today' : (r.rReasonsV2_1.length ? `[${r.rQualityV2_1}] ${r.rReasonsV2_1.join(' · ')}` : 'No range-risk flags right now')}>
                         {r.rScoreV2_1 === null ? (
                           <span className="text-gray-600">—</span>
@@ -1115,7 +1130,7 @@ export default function SellerScreenPage() {
                       ))}
                     </td>
                     <td className="px-3 py-2.5 text-left whitespace-nowrap">
-                      <Link href={strategyLink(r, stress, asOf)} className="px-2 py-1 rounded-md text-[11px] font-semibold border border-cyan-900/60 text-cyan-400 hover:bg-cyan-950/40">
+                      <Link href={strategyLink(r, stress, asOf, isOwner)} className="px-2 py-1 rounded-md text-[11px] font-semibold border border-cyan-900/60 text-cyan-400 hover:bg-cyan-950/40">
                         🛠️ Build →
                       </Link>
                     </td>
@@ -1128,7 +1143,7 @@ export default function SellerScreenPage() {
           <details className="mt-6 rounded-lg border border-gray-800 bg-[#0c0c16] p-4 text-xs text-gray-400 leading-relaxed">
             <summary className="cursor-pointer text-gray-300 font-semibold">How the score works</summary>
             <ul className="mt-3 space-y-2 list-disc pl-5">
-              <li><b>Verdict:</b> 🟢 Favors sellers means at least two of (IV rich vs realized, decay faster than normal, long gamma, front-month IV spike) point the same way, and it isn't already flagged below. 🔵 Favors buyers is the mirror case (IV cheap, short gamma, front-month IV cheap). 🟠 Event risk always takes priority when results fall before this expiry — IV can swing either way around the announcement, so it overrides the sell/buy read. ⚪ Caution flags thin liquidity or a gamma flip level closer than roughly a third of the stock's own expected move to expiry, both of which matter to buyers and sellers alike. ⚪ Neutral / mixed means the signals don't agree. Hover a verdict pill for the one-line reason. Use the Sellers/Buyers toggle above the table to hide rows that don't suit you (Event/Caution rows stay visible either way, since they're risk warnings for everyone).</li>
+              <li><b>Verdict:</b> 🟢 Rich premium means at least two of (IV rich vs realized, decay faster than normal, long gamma, front-month IV spike) point the same way, and it isn't already flagged below. 🔵 Cheap premium is the mirror case (IV cheap, short gamma, front-month IV cheap). 🟠 Event risk always takes priority when results fall before this expiry — IV can swing either way around the announcement, so it overrides the rich/cheap label. ⚪ Caution flags thin liquidity or a gamma flip level closer than roughly a third of the stock's own expected move to expiry, both of which matter whichever side you study. ⚪ Neutral / mixed means the signals don't agree. Hover a verdict pill for the one-line reason. Use the Show buttons above the table to hide one group (Event/Caution rows stay visible either way, since they're risk warnings for everyone).</li>
               <li><b>Vega (45 points):</b> how expensive options are versus what the stock actually moved (IV/RV of 0.9 scores zero, 1.8 or more scores full), blended with IV percentile, meaning how high today's IV is against this stock's own past readings.</li>
               <li><b>Month IV and Term:</b> the Term column shows near-expiry IV divided by next-month IV, with both IV values. Above 1.15 (Front spike) the front month is expensive relative to next month, which usually means an event or stress, and it adds up to 8 points. Below 0.85 (Front cheap) it takes points away. Within 7 days of expiry, IV/RV and the IV percentile are judged on next-month IV, shown with M, because a contract a few days from expiry is not comparable with a year of history. Decay, gamma and the 1SD columns still describe the near expiry.</li>
               <li><b>To flip %:</b> the distance from price to the gamma flip level. Negative means price is below the flip level and positive means above. Within 1.5% is tagged Near flip.</li>
@@ -1136,8 +1151,9 @@ export default function SellerScreenPage() {
               <li><b>1SD move %:</b> the one-standard-deviation move the options imply until expiry. About two thirds of the time price is expected to finish inside that range. The Call and Put beyond 1SD columns show the first strike outside it, its probability of finishing in the money, and the premium per lot. Probabilities are model estimates from implied volatility.</li>
               <li><b>ATM vol (lots) and Thin liquidity:</b> options volume at the at-the-money strike. Thin means fills may be poor and spreads wide.</li>
               <li><b>Flags:</b> IV crush = rich IV with expiry within 10 days. Results = results date falls before expiry. Thin = low ATM liquidity. Short γ = short gamma, moves can amplify. Near flip = gamma flip within 1.5% of price. Delivery = expiry within 5 days, and stock options settle by delivery in India, so in-the-money positions carry delivery and higher margin implications. Weak wall = the put or call wall sits inside this stock's own 1SD expected move — an ordinary move can reach it, so it isn't acting as a real safety margin the way a wall outside the expected move would. Inverted wall = the "support" put wall landed above spot, or the "resistance" call wall landed below it — the OI-concentration pick has no built-in check that it lands on the sensible side of price, so this is a data flag to investigate, not a level to trade off.</li>
-              <li><b>Range Score V1 (live) vs V2 (shadow):</b> V1 is the original formula and still drives every filter, preset and the index-risk banner — unchanged. It blends a market-wide VIX-move penalty (same for every stock that day) with stock-specific signals, which meant a sharply-up-VIX day could cap most or all stocks at a similar ceiling regardless of individual behavior. V2 removes VIX from the per-stock score entirely — it's opening-range break, OI skew, max-pain drift and DTE only, VIX moved out to its own Market Stress status instead — and is shown in shadow mode (More columns) purely for comparison. Nothing is filtered, sized, or export-flagged by V2 yet; see the "V1 vs V2 shadow comparison" panel above the table for today's before/after numbers.</li>
-              <li><b>Market Stress:</b> the VIX-move signal, now its own status (banner at the top when VIX is up ≥3% today) rather than baked into every stock's Range Score. It's advisory — GreekNova doesn't place trades or size positions automatically, so this is guidance to read before sizing, not an enforced block.</li>
+              <li><b>Range score:</b> how calm today looks, from the VIX move, whether price has left its opening range, how one-sided the OI build is, max-pain drift and days to expiry. Lower means more signs of a move.</li>
+              {isOwner && <li><b>Range Score V1 (live) vs V2 (shadow):</b> V1 is the original formula and still drives every filter, preset and the index-risk banner — unchanged. It blends a market-wide VIX-move penalty (same for every stock that day) with stock-specific signals, which meant a sharply-up-VIX day could cap most or all stocks at a similar ceiling regardless of individual behavior. V2 removes VIX from the per-stock score entirely — it's opening-range break, OI skew, max-pain drift and DTE only, VIX moved out to its own Market Stress status instead — and is shown in shadow mode (More columns) purely for comparison. Nothing is filtered, sized, or export-flagged by V2 yet; see the "V1 vs V2 shadow comparison" panel above the table for today's before/after numbers.</li>}
+              <li><b>Market Stress:</b> the VIX-move signal, now its own status (banner at the top when VIX is up ≥3% today) rather than part of each stock's label. It's informational — GreekNova doesn't place trades or size positions automatically, so this is context only.</li>
               <li><b>Presets (Conservative / Balanced / Higher premium):</b> starting-point filter combinations across IV/RV, IV percentile, DTE, Range score, 1SD move, gamma-flip distance and gamma regime — not backtested thresholds, just a quicker way to go from 218 stocks to a short list. Every value they set is editable afterward in Advanced number filters.</li>
               <li><b>More columns:</b> adds ₹ per lot for decay and IV sensitivity, and ATM volume in lots.</li>
               <li><b>Theta (20 points):</b> whether the ATM straddle decays faster than is normal for how close expiry is. Decay %/day always rises near expiry, so being high in expiry week is normal and scores little on its own.</li>

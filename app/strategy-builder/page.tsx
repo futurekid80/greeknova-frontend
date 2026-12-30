@@ -372,7 +372,7 @@ function StrategyBuilderInner() {
           <div className="flex items-center gap-3 flex-wrap mb-5 px-3 py-2 rounded-lg border border-gray-800 bg-gray-900/40 text-[11px] text-gray-400">
             <span className="text-gray-500 uppercase tracking-wide">Screening context:</span>
             {urlVerdict && <span>Verdict <b className="text-gray-200">{urlVerdict}</b></span>}
-            {urlRv1 && <span title="Range Score V1 — live, drives Premium Screen filters">Range V1 <b className="text-gray-200">{urlRv1}/100</b></span>}
+            {urlRv1 && <span title="Range score from the Premium Screen">Range score <b className="text-gray-200">{urlRv1}/100</b></span>}
             {urlRv2 && (
               <span title={`Range Score V2 — shadow mode, stock-specific only (no VIX). Formula ${urlRv2Ver || 'unversioned'}, from data as of ${urlAsOf || 'an earlier snapshot'} — opening-range/OI-skew/max-pain inputs are intraday, so don't compare this number against one pulled at a different time of day without checking the formula version matches too.`}>
                 Range V2 (shadow{urlRv2Ver ? ` ${urlRv2Ver}` : ''}) <b className="text-gray-200">{urlRv2}/100</b>

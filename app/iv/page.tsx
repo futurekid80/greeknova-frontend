@@ -204,12 +204,12 @@ export default function IVAnalysis() {
           <div className="bg-red-950/20 border border-red-800/40 rounded-xl p-4">
             <p className="text-xs text-gray-500 mb-1">🔴 High IV (IVR 75+)</p>
             <p className="text-2xl font-black text-red-400">{highIV}</p>
-            <p className="text-xs text-gray-600">premium selling candidates</p>
+            <p className="text-xs text-gray-600">options costly for these stocks</p>
           </div>
           <div className="bg-emerald-950/20 border border-emerald-800/40 rounded-xl p-4">
             <p className="text-xs text-gray-500 mb-1">🟢 Low IV (IVR 0-25)</p>
             <p className="text-2xl font-black text-emerald-400">{lowIV}</p>
-            <p className="text-xs text-gray-600">premium buying candidates</p>
+            <p className="text-xs text-gray-600">options cheap for these stocks</p>
           </div>
           <div className="bg-amber-950/20 border border-amber-800/40 rounded-xl p-4">
             <p className="text-xs text-gray-500 mb-1">Avg Market IVR</p>
@@ -222,10 +222,10 @@ export default function IVAnalysis() {
         <div className="bg-gray-900/20 border border-gray-800/40 rounded-xl p-4 mb-6">
           <p className="text-xs font-bold text-gray-400 mb-2">IVR Guide</p>
           <div className="flex items-center gap-6 text-xs">
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-emerald-400 inline-block"/>0–25: <span className="text-emerald-400">Low IV — buy premium</span></span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-blue-400 inline-block"/>25–50: <span className="text-blue-400">Normal — neutral</span></span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-orange-400 inline-block"/>50–75: <span className="text-orange-400">Elevated — consider selling</span></span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-red-500 inline-block"/>75–100: <span className="text-red-400">High IV — sell premium</span></span>
+            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-emerald-400 inline-block"/>0–25: <span className="text-emerald-400">Low IV for this stock</span></span>
+            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-blue-400 inline-block"/>25–50: <span className="text-blue-400">Normal</span></span>
+            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-orange-400 inline-block"/>50–75: <span className="text-orange-400">Elevated</span></span>
+            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-red-500 inline-block"/>75–100: <span className="text-red-400">High IV for this stock</span></span>
           </div>
           <div className="mt-2 relative h-2 bg-gray-800 rounded-full">
             <div className="absolute h-full w-1/4 bg-emerald-400/30 rounded-l-full"/>

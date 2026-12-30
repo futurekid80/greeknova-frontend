@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Navbar from '@/components/Navbar'
 import ResultBadge from '@/components/ResultBadge'
 import { chartColors } from '@/lib/chartColors'
+import { supabase, getSessionCached } from '@/lib/supabase'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
   ResponsiveContainer, Legend,
@@ -136,7 +137,18 @@ const GROUPS: { key: StrikeGroup; label: string; note: string }[] = [
   { key: 'far', label: 'Far', note: 'PoP above 85%' },
 ]
 
+const OWNER_EMAIL = 'megha.jethmalani@gmail.com'
+
 function VrpScanner() {
+  // Dec 30 2026: ROI and its annualised rate are owner-only. "275%" beside a strike can read as a promised return.
+  const [isOwner, setIsOwner] = useState(false)
+  useEffect(() => {
+    const check = (email?: string | null) => setIsOwner((email || '').toLowerCase().trim() === OWNER_EMAIL)
+    getSessionCached().then(({ data: { session } }) => { if (session) check(session.user?.email) }).catch(() => {})
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, sess) => check(sess?.user?.email))
+    return () => subscription.unsubscribe()
+  }, [])
+  const cols = isOwner ? 11 : 10
   const [showFar, setShowFar] = useState(false)
   const [symbol, setSymbol] = useState<'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' | 'SENSEX'>('NIFTY')
   const [data, setData] = useState<VrpScan | null>(null)
@@ -204,8 +216,12 @@ function VrpScanner() {
     setSymbol(s)
   }
 
-  const wallBadge = (status: 'HOLDING' | 'ERODING' | null, wallStrike: number | null) => {
+  const wallBadge = (status: 'HOLDING' | 'ERODING' | null, wallStrike: number | null, side: 'call' | 'put') => {
     if (!status || !wallStrike) return null
+    // A wall the index has already gone past is not holding anything
+    if (data?.spot && (side === 'call' ? data.spot > wallStrike : data.spot < wallStrike)) {
+      return <span className="text-[10px] px-2 py-0.5 rounded border bg-amber-950/60 text-amber-400 border-amber-900/50">Wall {wallStrike} crossed</span>
+    }
     const cls = status === 'HOLDING' ? 'bg-emerald-950/60 text-emerald-400 border-emerald-900/50' : 'bg-red-950/60 text-red-400 border-red-900/50'
     return (
       <span className={`text-[10px] px-2 py-0.5 rounded border ${cls}`}>
@@ -344,14 +360,16 @@ function VrpScanner() {
           {c.iv_change_60m !== null ? (Math.abs(c.iv_change_60m) < 0.05 ? '0.0' : `${c.iv_change_60m > 0 ? '+' : ''}${fmt(c.iv_change_60m, 1)}`) : '—'}
         </td>
         <td className="px-2 py-2.5 text-right text-sky-300 font-semibold">{c.pop !== null ? `${fmt(c.pop, 0)}%` : '—'}</td>
+        {isOwner && (
         <td className="px-2 py-2.5 text-right text-gray-300">
           {c.roi_pct !== null ? `${fmt(c.roi_pct, 2)}%` : '—'}
           {c.annualized_roi_pct !== null && <span className="text-gray-500"> / {fmt(c.annualized_roi_pct, 0)}%</span>}
         </td>
+        )}
       </tr>
       {c.group === 'near' && c.breakeven !== undefined && (
         <tr>
-          <td colSpan={11} className="px-2 pb-2.5 text-[11px] text-gray-500">
+          <td colSpan={cols} className="px-2 pb-2.5 text-[11px] text-gray-500">
             <div className="sticky left-2 inline-block max-w-[calc(100vw-4rem)]">
             Breakeven <span className="text-gray-300">{fmt(c.breakeven, 0)}</span> ({(c.breakeven_pct ?? 0) > 0 ? '+' : ''}{fmt(c.breakeven_pct, 1)}%)
             {c.past_beyond_pct !== null && c.past_beyond_pct !== undefined && data?.past_window_days
@@ -370,7 +388,7 @@ function VrpScanner() {
       <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <p className={`text-xs font-bold uppercase tracking-wide ${accent}`}>{title}</p>
-          {wallBadge(wallStatus, wallStrike)}
+          {wallBadge(wallStatus, wallStrike, title.startsWith('Call') ? 'call' : 'put')}
         </div>
       </div>
       <div className="overflow-x-auto rounded-xl border border-gray-800">
@@ -387,12 +405,12 @@ function VrpScanner() {
               <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">VRP (pts)</th>
               <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV Δ 60m</th>
               <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">PoP</th>
-              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">ROI / ann.</th>
+              {isOwner && <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">ROI / ann.</th>}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={11} className="px-3 py-4 text-center text-gray-600">No liquid candidates right now.</td></tr>
+              <tr><td colSpan={cols} className="px-3 py-4 text-center text-gray-600">No liquid candidates right now.</td></tr>
             )}
             {!groups && rows.map(renderRow)}
             {groups && GROUPS.map((g) => {
@@ -403,7 +421,7 @@ function VrpScanner() {
               return (
                 <Fragment key={g.key}>
                   <tr className="border-t border-gray-800 bg-gray-900/70">
-                    <td colSpan={11} className="px-2 py-2">
+                    <td colSpan={cols} className="px-2 py-2">
                       <div className="sticky left-2 inline-flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] max-w-[calc(100vw-4rem)]">
                         <b className="text-gray-200 uppercase tracking-wide">{g.label}</b>
                         <span className="text-gray-500">{g.note}</span>
@@ -516,12 +534,12 @@ function VrpScanner() {
               <li><b>IV Δ 60m:</b> how many vol points this exact strike&apos;s IV has moved in the last hour. A positive jump with no matching realized-vol move is a fresh spike — often the richest, freshest premium, and the kind that tends to fade.</li>
               <li><b>IV %ile:</b> where today&apos;s IV for this exact strike sits versus its own recent history — P80 means this strike&apos;s IV is richer than 80% of its own last ~30 sessions. Context, not a verdict: a strike can have a modest VRP but still be unusually rich FOR ITSELF, which a flat VRP number alone won&apos;t show. Needs 10+ sessions of history to show a number — shows "collecting" until then, since this is a brand-new data series starting today.</li>
               <li><b className="text-sky-300">PoP:</b> probability this strike expires worthless (the risk-neutral chance spot doesn&apos;t cross it by expiry) — the other half of the decision VRP alone doesn&apos;t answer: rich premium on a strike with low PoP is a different trade than rich premium on a safe one.</li>
-              <li><b>Wall holding / eroding:</b> whether the nearby gamma wall this side leans on has been stable or drifting toward spot recently. A strike behind an eroding wall is riskier than the same VRP behind a wall that&apos;s holding — needs a little trading history to accumulate before it shows a verdict. Only shown for the nearest expiry — gamma walls are tracked for the front week, so a wall reading wouldn&apos;t mean much for a far-dated expiry.</li>
+              <li><b>Wall holding / eroding / crossed:</b> crossed means the index is already past that wall. Otherwise it shows whether the nearby gamma wall this side leans on has been stable or drifting toward spot recently. A strike behind an eroding wall is riskier than the same VRP behind a wall that&apos;s holding — needs a little trading history to accumulate before it shows a verdict. Only shown for the nearest expiry — gamma walls are tracked for the front week, so a wall reading wouldn&apos;t mean much for a far-dated expiry.</li>
               <li><b>Expiry tabs:</b> when the nearest weekly looks quiet, flip to a later expiry above — a further-dated series can still be showing real VRP worth a look.</li>
               <li><b className="text-amber-400">Gap + IV Spike:</b> tracks two separate moves off yesterday&apos;s close — the gap at open (fixed once the day starts) and where spot sits right now (updates all day, polled every 3 min), so a quiet open that slides into a real move by afternoon still gets caught, not just a move visible at 9:15am. Flags "GAP + IV SPIKE" only when either move is real (not normal daily drift) <i>and</i> at least one strike&apos;s IV is unusually rich versus its own recent history — the setup some sellers watch for to short into panic premium before it mean-reverts. This is context, not a signal to act on — still passive by design; no alert/auto-trade, and it won&apos;t yet say how IV has historically behaved after a move like this since that history only started being recorded today.</li>
               <li><b>Vol smile:</b> plots IV across the whole OTM ladder so you can see the actual shape — a flat line means skew alone explains the VRP spread; a kink at one strike means something specific is happening there, worth a second look before trusting that strike's number on its own.</li>
               <li><b>Term structure:</b> ATM IV across every expiry — a jump between two points usually means an event (RBI policy, Budget, earnings) sits between them, which is useful context before committing to an expiry for weeks.</li>
-              <li><b>ROI / ann.:</b> premium collected against a rough ~12%-of-notional margin estimate (not your broker&apos;s real SPAN+exposure figure — check that before sizing), shown as this-trade ROI% and an annualized rate so strikes are comparable on capital efficiency, not just raw premium.</li>
+              {isOwner && <li><b>ROI / ann.:</b> premium collected against a rough ~12%-of-notional margin estimate (not your broker&apos;s real SPAN+exposure figure — check that before sizing), shown as this-trade ROI% and an annualized rate so strikes are comparable on capital efficiency, not just raw premium.</li>}
               <li><b>Weekend theta:</b> flagged when a weekend or holiday sits between now and expiry — decay accrues every calendar day while risk is only taken on trading days, so that stretch captures more decay per day of actual market exposure.</li>
               <li>Strikes below {VRP_MIN_OI_LABEL} open interest are filtered out — a "spike" on a near-empty strike isn&apos;t a real opportunity.</li>
               <li>Estimates only, from live option data. Not investment advice — always check liquidity, spreads and real margin before acting.</li>

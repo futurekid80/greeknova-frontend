@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Navbar from '@/components/Navbar'
 import ResultBadge from '@/components/ResultBadge'
 import { chartColors } from '@/lib/chartColors'
@@ -38,6 +38,9 @@ type Row = {
 type SortKey = 'symbol' | 'cmp' | 'days_to_expiry' | 'atm_iv' | 'realized_vol' | 'iv_rv_ratio' | 'iv_month' | 'term_ratio' | 'atm_vega_per_lot' | 'vega_total_cr' | 'vega_ce_cr' | 'vega_pe_cr' | 'vega_peak_strike'
 type Filter = 'ALL' | 'RICH' | 'CHEAP' | 'FAIR' | 'CRUSH'
 
+type StrikeGroup = 'near' | 'middle' | 'far'
+type GroupInfo = { strikes: number; extra_min: number | null; extra_max: number | null }
+
 type VrpCandidate = {
   strike: number
   option_type: 'CE' | 'PE'
@@ -50,8 +53,11 @@ type VrpCandidate = {
   pop: number | null
   roi_pct: number | null
   annualized_roi_pct: number | null
-  score: number
-  is_best_pick: boolean
+  extra_premium?: number | null      // Rs above what recent movement justifies
+  breakeven?: number
+  breakeven_pct?: number
+  past_beyond_pct?: number | null    // % of past stretches of the same length that finished beyond the breakeven
+  group?: StrikeGroup | null
   iv_percentile: number | null
   iv_percentile_sessions: number
 }
@@ -62,7 +68,12 @@ type VrpScan = {
   days_to_expiry: number
   spot: number
   futures: number
+  level_source?: 'futures' | 'implied' | 'spot'
   realized_vol: number | null
+  realized_vol_20?: number | null
+  ce_groups?: Record<StrikeGroup, GroupInfo>
+  pe_groups?: Record<StrikeGroup, GroupInfo>
+  past_window_days?: number | null
   lookback_minutes: number
   zone_pct: number
   weekend_theta_note: string | null
@@ -119,7 +130,14 @@ type GapScan = {
 const fmt = (n: number | null | undefined, d = 2) =>
   n === null || n === undefined ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
 
+const GROUPS: { key: StrikeGroup; label: string; note: string }[] = [
+  { key: 'near', label: 'Near', note: 'PoP under 70%' },
+  { key: 'middle', label: 'Middle', note: 'PoP 70 to 85%' },
+  { key: 'far', label: 'Far', note: 'PoP above 85%' },
+]
+
 function VrpScanner() {
+  const [showFar, setShowFar] = useState(false)
   const [symbol, setSymbol] = useState<'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' | 'SENSEX'>('NIFTY')
   const [data, setData] = useState<VrpScan | null>(null)
   const [loading, setLoading] = useState(true)
@@ -185,9 +203,6 @@ function VrpScanner() {
     setSelectedExpiry(null) // reset to nearest on symbol switch
     setSymbol(s)
   }
-
-  const rowCls = (c: VrpCandidate) =>
-    `border-t border-gray-800/70 hover:bg-gray-900/40 ${c.is_best_pick ? 'bg-emerald-950/20' : ''}`
 
   const wallBadge = (status: 'HOLDING' | 'ERODING' | null, wallStrike: number | null) => {
     if (!status || !wallStrike) return null
@@ -306,8 +321,50 @@ function VrpScanner() {
     )
   }
 
-  const renderTable = (title: string, rows: VrpCandidate[], accent: string, wallStrike: number | null, wallStatus: 'HOLDING' | 'ERODING' | null) => {
-    const pick = rows.find((c) => c.is_best_pick)
+  const renderRow = (c: VrpCandidate) => (
+    <Fragment key={`${c.option_type}-${c.strike}`}>
+      <tr className="border-t border-gray-800/70 hover:bg-gray-900/40">
+        <td className="px-2 py-2.5 font-bold text-white">
+          {c.strike}
+        </td>
+        <td className="px-2 py-2.5 text-right text-gray-400">{c.pct_from_spot > 0 ? '+' : ''}{fmt(c.pct_from_spot, 1)}%</td>
+        <td className="px-2 py-2.5 text-right text-white font-semibold">₹{fmt(c.premium, 1)}</td>
+        <td className="px-2 py-2.5 text-right text-emerald-400 font-bold">{c.extra_premium !== null && c.extra_premium !== undefined ? `₹${fmt(c.extra_premium, 1)}` : '—'}</td>
+        <td className="px-2 py-2.5 text-right text-gray-400">{c.oi.toLocaleString('en-IN')}</td>
+        <td className="px-2 py-2.5 text-right text-amber-400 font-bold">{fmt(c.iv, 1)}%</td>
+        <td className="px-2 py-2.5 text-right text-gray-400">
+          {c.iv_percentile !== null
+            ? <span className={c.iv_percentile >= 70 ? 'text-emerald-400 font-semibold' : c.iv_percentile <= 30 ? 'text-gray-500' : 'text-gray-300'}>P{fmt(c.iv_percentile, 0)}</span>
+            : <span className="text-gray-600" title={`${c.iv_percentile_sessions}/10 sessions collected`}>collecting ({c.iv_percentile_sessions}/10)</span>}
+        </td>
+        <td className={`px-2 py-2.5 text-right font-bold ${c.vrp !== null && c.vrp > 0 ? 'text-red-400' : 'text-gray-400'}`}>
+          {c.vrp !== null ? `${c.vrp > 0 ? '+' : ''}${fmt(c.vrp, 1)}` : '—'}
+        </td>
+        <td className={`px-2 py-2.5 text-right ${c.iv_change_60m !== null && c.iv_change_60m > 0 ? 'text-orange-400' : 'text-gray-400'}`}>
+          {c.iv_change_60m !== null ? (Math.abs(c.iv_change_60m) < 0.05 ? '0.0' : `${c.iv_change_60m > 0 ? '+' : ''}${fmt(c.iv_change_60m, 1)}`) : '—'}
+        </td>
+        <td className="px-2 py-2.5 text-right text-sky-300 font-semibold">{c.pop !== null ? `${fmt(c.pop, 0)}%` : '—'}</td>
+        <td className="px-2 py-2.5 text-right text-gray-300">
+          {c.roi_pct !== null ? `${fmt(c.roi_pct, 2)}%` : '—'}
+          {c.annualized_roi_pct !== null && <span className="text-gray-500"> / {fmt(c.annualized_roi_pct, 0)}%</span>}
+        </td>
+      </tr>
+      {c.group === 'near' && c.breakeven !== undefined && (
+        <tr>
+          <td colSpan={11} className="px-2 pb-2.5 text-[11px] text-gray-500">
+            <div className="sticky left-2 inline-block max-w-[calc(100vw-4rem)]">
+            Breakeven <span className="text-gray-300">{fmt(c.breakeven, 0)}</span> ({(c.breakeven_pct ?? 0) > 0 ? '+' : ''}{fmt(c.breakeven_pct, 1)}%)
+            {c.past_beyond_pct !== null && c.past_beyond_pct !== undefined && data?.past_window_days
+              ? <> · {symbol} finished beyond it in <span className="text-gray-300">{fmt(c.past_beyond_pct, 0)}%</span> of past {data.past_window_days}-day moves</>
+              : null}
+            </div>
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  )
+
+  const renderTable = (title: string, rows: VrpCandidate[], accent: string, wallStrike: number | null, wallStatus: 'HOLDING' | 'ERODING' | null, groups?: Record<StrikeGroup, GroupInfo>) => {
     return (
     <div className="flex-1 min-w-[360px]">
       <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
@@ -315,59 +372,56 @@ function VrpScanner() {
           <p className={`text-xs font-bold uppercase tracking-wide ${accent}`}>{title}</p>
           {wallBadge(wallStatus, wallStrike)}
         </div>
-        {pick && (
-          <p className="text-[11px] text-emerald-400">
-            Best pick: <b>{pick.strike}</b> · ₹{fmt(pick.premium, 1)} · VRP {pick.vrp !== null ? `+${fmt(pick.vrp, 1)}` : '—'} · PoP {pick.pop !== null ? `${fmt(pick.pop, 0)}%` : '—'}
-          </p>
-        )}
       </div>
       <div className="overflow-x-auto rounded-xl border border-gray-800">
         <table className="w-full text-xs">
           <thead className="bg-gray-900/60">
             <tr>
-              <th className="px-3 py-2.5 text-left text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Strike</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">% from spot</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Premium</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">OI</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV %ile</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">VRP (pts)</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV Δ 60m</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">PoP</th>
-              <th className="px-3 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">ROI / ann.</th>
+              <th className="px-2 py-2.5 text-left text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Strike</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">% from spot</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Premium</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Extra ₹</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">OI</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV %ile</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">VRP (pts)</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">IV Δ 60m</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">PoP</th>
+              <th className="px-2 py-2.5 text-right text-[11px] uppercase tracking-wide text-gray-500 font-semibold">ROI / ann.</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={10} className="px-3 py-4 text-center text-gray-600">No liquid candidates right now.</td></tr>
+              <tr><td colSpan={11} className="px-3 py-4 text-center text-gray-600">No liquid candidates right now.</td></tr>
             )}
-            {rows.map((c) => (
-              <tr key={`${c.option_type}-${c.strike}`} className={rowCls(c)}>
-                <td className="px-3 py-2.5 font-bold text-white">
-                  {c.strike}{c.is_best_pick && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-400 border border-emerald-700/50 align-middle">BEST</span>}
-                </td>
-                <td className="px-3 py-2.5 text-right text-gray-400">{c.pct_from_spot > 0 ? '+' : ''}{fmt(c.pct_from_spot, 1)}%</td>
-                <td className="px-3 py-2.5 text-right text-white font-semibold">₹{fmt(c.premium, 1)}</td>
-                <td className="px-3 py-2.5 text-right text-gray-400">{c.oi.toLocaleString('en-IN')}</td>
-                <td className="px-3 py-2.5 text-right text-amber-400 font-bold">{fmt(c.iv, 1)}%</td>
-                <td className="px-3 py-2.5 text-right text-gray-400">
-                  {c.iv_percentile !== null
-                    ? <span className={c.iv_percentile >= 70 ? 'text-emerald-400 font-semibold' : c.iv_percentile <= 30 ? 'text-gray-500' : 'text-gray-300'}>P{fmt(c.iv_percentile, 0)}</span>
-                    : <span className="text-gray-600" title={`${c.iv_percentile_sessions}/10 sessions collected`}>collecting ({c.iv_percentile_sessions}/10)</span>}
-                </td>
-                <td className={`px-3 py-2.5 text-right font-bold ${c.vrp !== null && c.vrp > 0 ? 'text-red-400' : 'text-gray-400'}`}>
-                  {c.vrp !== null ? `${c.vrp > 0 ? '+' : ''}${fmt(c.vrp, 1)}` : '—'}
-                </td>
-                <td className={`px-3 py-2.5 text-right ${c.iv_change_60m !== null && c.iv_change_60m > 0 ? 'text-orange-400' : 'text-gray-400'}`}>
-                  {c.iv_change_60m !== null ? `${c.iv_change_60m > 0 ? '+' : ''}${fmt(c.iv_change_60m, 1)}` : '—'}
-                </td>
-                <td className="px-3 py-2.5 text-right text-sky-300 font-semibold">{c.pop !== null ? `${fmt(c.pop, 0)}%` : '—'}</td>
-                <td className="px-3 py-2.5 text-right text-gray-300">
-                  {c.roi_pct !== null ? `${fmt(c.roi_pct, 2)}%` : '—'}
-                  {c.annualized_roi_pct !== null && <span className="text-gray-500"> / {fmt(c.annualized_roi_pct, 0)}%</span>}
-                </td>
-              </tr>
-            ))}
+            {!groups && rows.map(renderRow)}
+            {groups && GROUPS.map((g) => {
+              const inGroup = rows.filter((c) => c.group === g.key)
+              if (inGroup.length === 0) return null
+              const info = groups[g.key]
+              const hidden = g.key === 'far' && !showFar
+              return (
+                <Fragment key={g.key}>
+                  <tr className="border-t border-gray-800 bg-gray-900/70">
+                    <td colSpan={11} className="px-2 py-2">
+                      <div className="sticky left-2 inline-flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] max-w-[calc(100vw-4rem)]">
+                        <b className="text-gray-200 uppercase tracking-wide">{g.label}</b>
+                        <span className="text-gray-500">{g.note}</span>
+                        {info?.extra_min !== null && info?.extra_min !== undefined && info.extra_max !== null && (
+                          <span className="text-gray-400">· extra premium <b className="text-emerald-400">₹{fmt(info.extra_min, 0)}{Math.round(info.extra_min) !== Math.round(info.extra_max) ? ` to ₹${fmt(info.extra_max, 0)}` : ''}</b></span>
+                        )}
+                        {g.key === 'far' && (
+                          <button onClick={() => setShowFar(!showFar)} className="ml-1 px-2 py-0.5 rounded border border-gray-700 text-gray-300 hover:border-gray-500">
+                            {hidden ? `Show ${inGroup.length} strikes` : 'Hide'}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                  {!hidden && inGroup.map(renderRow)}
+                </Fragment>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -416,7 +470,7 @@ function VrpScanner() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
-              <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Spot / Futures</p>
+              <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">{data.level_source === 'implied' ? 'Spot / Implied future' : 'Spot / Futures'}</p>
               <p className="text-lg font-black text-white">{fmt(data.spot, 0)} / {fmt(data.futures, 0)}</p>
             </div>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
@@ -424,8 +478,8 @@ function VrpScanner() {
               <p className="text-lg font-black text-white">{data.expiry} · {data.days_to_expiry}d</p>
             </div>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
-              <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Realized vol</p>
-              <p className="text-lg font-black text-white">{data.realized_vol ? `${fmt(data.realized_vol, 1)}%` : '—'}</p>
+              <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Realized vol 10d / 20d</p>
+              <p className="text-lg font-black text-white">{data.realized_vol ? `${fmt(data.realized_vol, 1)}%` : '—'}{data.realized_vol_20 ? ` / ${fmt(data.realized_vol_20, 1)}%` : ''}</p>
             </div>
             <div className="bg-gray-900/40 border border-gray-800 rounded-xl px-4 py-3">
               <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Scan zone / spike window</p>
@@ -440,8 +494,8 @@ function VrpScanner() {
           )}
 
           <div className="flex flex-wrap gap-5 mb-3">
-            {renderTable('Call side (resistance)', data.ce_candidates, 'text-sky-400', data.call_wall, data.call_wall_status)}
-            {renderTable('Put side (support)', data.pe_candidates, 'text-rose-400', data.put_wall, data.put_wall_status)}
+            {renderTable('Call side (resistance)', data.ce_candidates, 'text-sky-400', data.call_wall, data.call_wall_status, data.ce_groups)}
+            {renderTable('Put side (support)', data.pe_candidates, 'text-rose-400', data.put_wall, data.put_wall_status, data.pe_groups)}
           </div>
 
           {renderSurface()}
@@ -453,11 +507,14 @@ function VrpScanner() {
           <details className="rounded-lg border border-gray-800 bg-[#0c0c16] p-4 text-xs text-gray-400 leading-relaxed">
             <summary className="cursor-pointer text-gray-300 font-semibold">How to read this</summary>
             <ul className="mt-3 space-y-2 list-disc pl-5">
-              <li>Shows every OTM strike within the scan zone (near-ATM to the zone edge, both sides), not just a shortlist — IV naturally rises further from spot (normal skew), so a pure "highest VRP" ranking would always drift to the edge and miss the strikes actually worth comparing.</li>
+              <li><b>Near, Middle, Far:</b> strikes are grouped by PoP, so a near strike is compared with other near strikes. IV naturally rises further from spot (normal skew), so on VRP points alone the furthest strike nearly always looks richest. Far strikes stay folded until you open them.</li>
+              <li><b className="text-emerald-400">Extra ₹:</b> the option&apos;s price minus what the index&apos;s actual movement over the last 10 sessions would justify. It is VRP in rupees. Near strikes carry more of it, and also more risk: they are crossed far more often.</li>
+              <li><b>Breakeven and past moves (near strikes):</b> the level where a seller&apos;s premium is used up, and how often the index finished beyond that distance over the same number of trading days in about the past year. History only, not a forecast.</li>
+              <li><b>Realized vol 10d / 20d:</b> if the 20-day figure is clearly higher, the market has been unusually quiet lately. The extra premium shrinks quickly if movement returns to normal, and near strikes feel it most.</li>
+              <li><b>Implied future:</b> the index level that call and put prices of this expiry point to. Weekly expiries have no futures contract of their own.</li>
               <li><b>VRP (pts):</b> this strike&apos;s IV minus the index&apos;s own realized volatility. Positive means IV is pricing in more movement than the index has actually been making — historically where premium sellers get paid for risk that doesn&apos;t usually show up.</li>
               <li><b>IV Δ 60m:</b> how many vol points this exact strike&apos;s IV has moved in the last hour. A positive jump with no matching realized-vol move is a fresh spike — often the richest, freshest premium, and the kind that tends to fade.</li>
               <li><b>IV %ile:</b> where today&apos;s IV for this exact strike sits versus its own recent history — P80 means this strike&apos;s IV is richer than 80% of its own last ~30 sessions. Context, not a verdict: a strike can have a modest VRP but still be unusually rich FOR ITSELF, which a flat VRP number alone won&apos;t show. Needs 10+ sessions of history to show a number — shows "collecting" until then, since this is a brand-new data series starting today.</li>
-              <li><b className="text-emerald-400">Best pick:</b> the highest-scoring strike (VRP plus spike) among those with real collectable premium (₹5+) <i>and</i> a PoP of at least 70% — ATM strikes carry more gamma/vega, so ordinary IV noise can out-score a safer OTM strike on raw VRP alone; the PoP floor keeps "best" from ever landing on a near-coin-flip strike.</li>
               <li><b className="text-sky-300">PoP:</b> probability this strike expires worthless (the risk-neutral chance spot doesn&apos;t cross it by expiry) — the other half of the decision VRP alone doesn&apos;t answer: rich premium on a strike with low PoP is a different trade than rich premium on a safe one.</li>
               <li><b>Wall holding / eroding:</b> whether the nearby gamma wall this side leans on has been stable or drifting toward spot recently. A strike behind an eroding wall is riskier than the same VRP behind a wall that&apos;s holding — needs a little trading history to accumulate before it shows a verdict. Only shown for the nearest expiry — gamma walls are tracked for the front week, so a wall reading wouldn&apos;t mean much for a far-dated expiry.</li>
               <li><b>Expiry tabs:</b> when the nearest weekly looks quiet, flip to a later expiry above — a further-dated series can still be showing real VRP worth a look.</li>
@@ -560,7 +617,7 @@ export default function VegaPage() {
           <p className="text-sm text-gray-500 mt-1">
             {tab === 'VEGA'
               ? 'How much option premium moves when implied volatility moves, per stock. Nearest active expiry.'
-              : 'Weekly index strikes ranked by richness of premium — VRP and recent IV spikes.'}
+              : 'Index strikes from near to far: how much extra premium each one carries, and how often it has been crossed.'}
           </p>
         </div>
         {tab === 'VEGA' && (

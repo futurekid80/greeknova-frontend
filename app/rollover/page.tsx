@@ -22,6 +22,7 @@ interface RolloverSymbol {
 }
 
 interface RolloverData {
+  last_report?: { expiry: string; label: string; filename: string } | null
   curr_expiry: string; next_expiry: string; prev_bench_date: string
   dte: number
   market_rollover_pct: number; prev_market_rollover: number | null
@@ -323,6 +324,27 @@ export default function RolloverPage() {
     return () => listener.subscription.unsubscribe()
   }, [])
 
+  // Excel of the last finished expiry, made on the server (the page itself has moved on to the new series by then)
+  const [reportState, setReportState] = useState<'idle' | 'busy' | 'failed'>('idle')
+  async function downloadReport() {
+    if (!data?.last_report || reportState === 'busy') return
+    setReportState('busy')
+    try {
+      const res = await fetch(`${API}/rollover/report`)
+      if (!res.ok) throw new Error(String(res.status))
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = data.last_report.filename
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10000)
+      setReportState('idle')
+    } catch (e) {
+      console.error(e)
+      setReportState('failed')
+    }
+  }
+
   const fetchData = useCallback(async () => {
     setLoading(true)
     try {
@@ -427,8 +449,8 @@ export default function RolloverPage() {
       <div className="max-w-7xl mx-auto px-6 py-8">
 
         {/* Header */}
-        <div className="flex items-start justify-between mb-8">
-          <div>
+        <div className="flex items-start justify-between mb-8 flex-wrap gap-4">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 mb-1">
               <span className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
                 data.dte <= 0
@@ -450,10 +472,18 @@ export default function RolloverPage() {
               )}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {data.last_report && (
+              <button onClick={downloadReport} disabled={reportState === 'busy'}
+                title={`Final rollover of the ${data.last_report.label} expiry: summary, every stock, and day by day`}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-900/40 hover:bg-emerald-900/60 text-sm font-medium text-emerald-300 rounded-lg border border-emerald-800/50 transition-all disabled:opacity-50">
+                <Download size={13} />
+                {reportState === 'busy' ? 'Preparing…' : reportState === 'failed' ? 'Failed, tap to retry' : `${data.last_report.label} expiry report (Excel)`}
+              </button>
+            )}
             <button onClick={downloadCSV}
               className="flex items-center gap-2 px-4 py-2 bg-emerald-900/40 hover:bg-emerald-900/60 text-sm font-medium text-emerald-300 rounded-lg border border-emerald-800/50 transition-all">
-              <Download size={13} />Download CSV
+              <Download size={13} />{data.last_report ? 'Current series (CSV)' : 'Download CSV'}
             </button>
             <button onClick={fetchData} disabled={loading}
               className="flex items-center gap-2 px-4 py-2 bg-gray-800 hover:bg-gray-700 text-sm font-medium text-white rounded-lg border border-gray-700 transition-all disabled:opacity-50">

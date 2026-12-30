@@ -511,7 +511,7 @@ export default function StraddleChartPage() {
             </div>
 
             <p className="text-xs text-gray-600 mt-3">
-              Strike is fixed for the day (defaults to ATM at the first capture) — switching symbols or picking a
+              Opens at the strike nearest the current price and stays on it while you watch — switching symbols or picking a
               different strike/expiry reloads the series. Indices only for now.
             </p>
           </>

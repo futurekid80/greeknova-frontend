@@ -14,7 +14,7 @@ interface ChainData { symbol: string; spot: number; expiry: string; days_left: n
 
 type Action = 'BUY' | 'SELL'
 type OptType = 'CE' | 'PE'
-interface Leg { id: string; action: Action; optType: OptType; strike: number; premium: number; lots: number; tradingsymbol?: string | null }
+interface Leg { id: string; action: Action; optType: OptType; strike: number; premium: number; lots: number; tradingsymbol?: string | null; expiry?: string }
 
 interface GammaHistoryPoint {
   date: string
@@ -81,6 +81,21 @@ function placeViaZerodha(symbol: string, legs: Leg[], lotSize: number) {
   document.body.appendChild(form)
   form.submit()
   document.body.removeChild(form)
+}
+
+// Dec 31 2026: changing the expiry left the legs on the old expiry's premiums and contracts, so the payoff was wrong and
+// "Place via Zerodha" would have sent the old expiry. Each leg now remembers its expiry; when another one loads, the leg keeps its
+// strike and takes that expiry's premium and contract. A strike that expiry doesn't have (or has no price for) is removed and named.
+function moveLegsToExpiry(legs: Leg[], chain: ChainRow[], expiry: string): { legs: Leg[]; removed: string[] } {
+  const moved: Leg[] = [], removed: string[] = []
+  for (const l of legs) {
+    if (l.expiry === expiry) { moved.push(l); continue }
+    const row = chain.find((r) => r.strike === l.strike)
+    const side = l.optType === 'CE' ? row?.ce : row?.pe
+    if (!side?.ltp) removed.push(`${l.action} ${l.strike} ${l.optType}`)
+    else moved.push({ ...l, premium: side.ltp, tradingsymbol: side.tradingsymbol, expiry })
+  }
+  return { legs: moved, removed }
 }
 
 let legIdCounter = 0
@@ -158,6 +173,9 @@ function StrategyBuilderInner() {
   const [loading, setLoading] = useState(true)
   const [legs, setLegs] = useState<Leg[]>([])
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null)
+  const [legNote, setLegNote] = useState('')
+  const legsRef = useRef<Leg[]>([])
+  legsRef.current = legs
 
   // Oct 16 2026: gamma-regime history for the current symbol -- works for
   // any stock or index, not just the 5 gex_regime_log-tracked indices --
@@ -186,6 +204,14 @@ function StrategyBuilderInner() {
       if (!res.ok || !Array.isArray(json?.chain)) setData(none)
       else {
         setData(json)
+        if (json.expiry && json.chain.length && legsRef.current.some((l) => l.expiry !== json.expiry)) {
+          const m = moveLegsToExpiry(legsRef.current, json.chain, json.expiry)
+          setLegs(m.legs)
+          if (m.removed.length) setActiveTemplate(null)
+          setLegNote(m.removed.length
+            ? `Not available in the ${json.expiry} expiry, so removed: ${m.removed.join(', ')}. ${m.legs.length ? 'Check the remaining legs, the risk may have changed.' : ''}`.trim()
+            : '')
+        }
         if (json.expiry && json.expiry !== expiry) setExpiry(json.expiry)
       }
     } catch (e) {
@@ -198,7 +224,7 @@ function StrategyBuilderInner() {
 
   function changeSymbol(next: string) {
     if (next === symbol || !ALL_SYMBOLS.includes(next)) return
-    setExpiry(''); setLegs([]); setActiveTemplate(null); setData(null)
+    setExpiry(''); setLegs([]); setActiveTemplate(null); setData(null); setLegNote('')
     setSymbol(next)
   }
   useEffect(() => { fetchData() }, [symbol, expiry])
@@ -226,11 +252,11 @@ function StrategyBuilderInner() {
     const built: Leg[] = []
     if (urlSellCE) {
       const row = nearest(Number(urlSellCE))
-      built.push({ id: newLegId(), action: 'SELL', optType: 'CE', strike: row.strike, premium: row.ce.ltp || 0, lots: 1, tradingsymbol: row.ce.tradingsymbol })
+      built.push({ id: newLegId(), action: 'SELL', optType: 'CE', strike: row.strike, premium: row.ce.ltp || 0, lots: 1, tradingsymbol: row.ce.tradingsymbol, expiry: data.expiry })
     }
     if (urlSellPE) {
       const row = nearest(Number(urlSellPE))
-      built.push({ id: newLegId(), action: 'SELL', optType: 'PE', strike: row.strike, premium: row.pe.ltp || 0, lots: 1, tradingsymbol: row.pe.tradingsymbol })
+      built.push({ id: newLegId(), action: 'SELL', optType: 'PE', strike: row.strike, premium: row.pe.ltp || 0, lots: 1, tradingsymbol: row.pe.tradingsymbol, expiry: data.expiry })
     }
     if (built.length) { setLegs(built); setActiveTemplate(null) }
   }, [data, urlSellCE, urlSellPE])
@@ -260,10 +286,11 @@ function StrategyBuilderInner() {
       if (!row) continue
       const premium = tl.optType === 'CE' ? row.ce.ltp : row.pe.ltp
       const tsym = tl.optType === 'CE' ? row.ce.tradingsymbol : row.pe.tradingsymbol
-      built.push({ id: newLegId(), action: tl.action, optType: tl.optType, strike: row.strike, premium: premium || 0, lots: 1, tradingsymbol: tsym })
+      built.push({ id: newLegId(), action: tl.action, optType: tl.optType, strike: row.strike, premium: premium || 0, lots: 1, tradingsymbol: tsym, expiry: data.expiry })
     }
     setLegs(built)
     setActiveTemplate(t.key)
+    setLegNote('')
   }
 
   function addLeg() {
@@ -272,7 +299,7 @@ function StrategyBuilderInner() {
       id: newLegId(), action: 'BUY', optType: 'CE',
       strike: atmRow?.strike ?? (data?.spot ?? 0),
       premium: atmRow?.ce.ltp ?? 0, lots: 1,
-      tradingsymbol: atmRow?.ce.tradingsymbol,
+      tradingsymbol: atmRow?.ce.tradingsymbol, expiry: data?.expiry,
     }])
     setActiveTemplate(null)
   }
@@ -480,6 +507,7 @@ function StrategyBuilderInner() {
                   <button onClick={addLeg} className="text-xs px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:border-gray-500">+ Add leg</button>
                 </div>
               </div>
+              {legNote && <p className="text-xs text-amber-400 mb-2">{legNote}</p>}
               {legs.length === 0 ? (
                 <p className="text-xs text-gray-600">Pick a premade strategy above, or add a leg to build your own.</p>
               ) : (

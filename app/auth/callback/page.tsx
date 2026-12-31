@@ -114,7 +114,7 @@ function CallbackHandler() {
           return
         }
         const { token_hash, is_new_trial, data_session_refreshed } = await res.json()
-        const { error } = await supabase.auth.verifyOtp({ token_hash, type: 'magiclink' })
+        const { data: signedIn, error } = await supabase.auth.verifyOtp({ token_hash, type: 'magiclink' })
         if (error) {
           console.error('verifyOtp failed', error)
           setStatus('Could not start your session. Please try signing in again.')
@@ -136,7 +136,18 @@ function CallbackHandler() {
         if (data_session_refreshed) {
           // Oct 31 2026: only the data account sees this -- confirms the
           // server's market-data session was refreshed by this login.
-          setStatus('Data session refreshed ✓ Taking you in…')
+          // Dec 31 2026: and carries straight on to the price history login if that one is still missing today.
+          try {
+            const r = await fetch(`${API}/admin/trading-bot`, { headers: { Authorization: `Bearer ${signedIn?.session?.access_token || ''}` } })
+            const j = r.ok ? await r.json() : null
+            if (j?.is_owner && j.configured && !j.connected && j.login_url) {
+              setStatus('Live data connected ✓ Now the price history login…')
+              await new Promise(res => setTimeout(res, 900))
+              window.location.href = j.login_url
+              return
+            }
+          } catch { /* the yellow bar on the site still offers it */ }
+          setStatus('All connected ✓ Taking you in…')
           await new Promise(r => setTimeout(r, 1800))
         }
         goToApp(dest)

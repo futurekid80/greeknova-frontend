@@ -289,7 +289,7 @@ export default function PulseScreens({ stocks, onSymbolClick, sectors }: Props) 
       { t: 'Volume surge', h: 'Volume vs its usual level', rows: top(eq.filter(s => s.vol_surge && (s.vol_ratio || 0) > 0), s => s.vol_ratio || 0, true, 'blue', s => `${(s.vol_ratio || 0).toFixed(1)}×`) },
       { t: 'Long buildup', h: 'OI up, price up', rows: top(eq.filter(s => s.signal === 'LONG_BUILDUP'), oi, true, 'up', s => `OI ${pct(oi(s), 1)}`) },
       { t: 'Short buildup', h: 'OI up, price down', rows: top(eq.filter(s => s.signal === 'SHORT_BUILDUP'), oi, true, 'down', s => `OI ${pct(oi(s), 1)}`) },
-      { t: 'Short covering', h: 'OI down, price up', rows: top(eq.filter(s => s.signal === 'SHORT_COVERING'), px, true, 'cyan', s => pct(px(s), 1)) },
+      { t: 'Short covering', h: 'OI down, price up', rows: top(eq.filter(s => s.signal === 'SHORT_COVERING'), oi, false, 'cyan', s => `OI ${pct(oi(s), 1)} · ${pct(px(s), 1)}`) },
       { t: 'Long unwinding', h: 'OI down, price down', rows: top(eq.filter(s => s.signal === 'LONG_UNWINDING'), oi, false, 'amber', s => `OI ${pct(oi(s), 1)}`) },
       { t: 'Near 52W high', h: 'Closest to the 52-week high', rows: top(eq.filter(s => s.pct_from_52w_high != null && s.pct_from_52w_high >= -15), s => Math.abs(s.pct_from_52w_high), false, 'violet', s => (s.at_52w_high || Math.abs(s.pct_from_52w_high) < 0.05 ? 'At high' : `${Math.abs(Number(s.pct_from_52w_high)).toFixed(1)}% below`)) },
       { t: 'Narrowest CPR', h: 'Tightest pivot range', rows: top(eq.filter(s => (s.width_pct || 0) > 0), s => s.width_pct, false, 'violet', s => `${Number(s.width_pct).toFixed(2)}% wide`) },

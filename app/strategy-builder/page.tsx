@@ -170,19 +170,37 @@ function StrategyBuilderInner() {
 
   const lotSize = getLotSize(symbol)
 
+  // Dec 31 2026: changing from Nifty to a stock asked for the stock with Nifty's weekly expiry still selected. The server had nothing for
+  // that date, the reply had no chain in it, and the whole page went down ("Application error"). The expiry is now cleared in the same
+  // step as the symbol (changeSymbol), only the newest request counts, and a reply without a chain shows "no data" instead.
+  const reqId = useRef(0)
   const fetchData = useCallback(async () => {
+    const mine = ++reqId.current
     setLoading(true)
+    const none: ChainData = { symbol, spot: 0, expiry: '', days_left: 0, expiries: [], chain: [] }
     try {
       const url = expiry ? `${API}/option-chain/${symbol}?expiry=${expiry}` : `${API}/option-chain/${symbol}`
       const res = await fetch(url)
-      const json = await res.json()
-      setData(json)
-      if (!expiry && json.expiry) setExpiry(json.expiry)
-    } catch (e) { console.error(e) }
+      const json = await res.json().catch(() => null)
+      if (mine !== reqId.current) return
+      if (!res.ok || !Array.isArray(json?.chain)) setData(none)
+      else {
+        setData(json)
+        if (json.expiry && json.expiry !== expiry) setExpiry(json.expiry)
+      }
+    } catch (e) {
+      console.error(e)
+      if (mine !== reqId.current) return
+      setData(none)
+    }
     setLoading(false)
   }, [symbol, expiry])
 
-  useEffect(() => { setExpiry(''); setLegs([]); setActiveTemplate(null) }, [symbol])
+  function changeSymbol(next: string) {
+    if (next === symbol || !ALL_SYMBOLS.includes(next)) return
+    setExpiry(''); setLegs([]); setActiveTemplate(null); setData(null)
+    setSymbol(next)
+  }
   useEffect(() => { fetchData() }, [symbol, expiry])
 
   useEffect(() => {
@@ -404,8 +422,8 @@ function StrategyBuilderInner() {
             <input
               list="sb-symbols" value={symbolInput}
               onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
-              onBlur={() => { if (ALL_SYMBOLS.includes(symbolInput)) setSymbol(symbolInput) }}
-              onKeyDown={(e) => { if (e.key === 'Enter' && ALL_SYMBOLS.includes(symbolInput)) setSymbol(symbolInput) }}
+              onBlur={() => changeSymbol(symbolInput)}
+              onKeyDown={(e) => { if (e.key === 'Enter') changeSymbol(symbolInput) }}
               className={inputCls + ' block mt-1 w-40'} />
             <datalist id="sb-symbols">{ALL_SYMBOLS.map((s) => <option key={s} value={s} />)}</datalist>
           </label>
@@ -420,7 +438,7 @@ function StrategyBuilderInner() {
               ))}
             </div>
           )}
-          {data?.spot != null && (
+          {!!data?.spot && (
             <span className="text-xs text-gray-500 pb-2">Spot {fmtNum(data.spot)} · {data.days_left}d to expiry · lot size {lotSize}</span>
           )}
         </div>

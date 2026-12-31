@@ -203,6 +203,9 @@ function StrategyBuilderInner() {
       if (mine !== reqId.current) return
       if (!res.ok || !Array.isArray(json?.chain)) setData(none)
       else {
+        // Futures rows are stored at strike 0, so an expiry with futures but no options yet (Feb, March) came as one "0" strike.
+        // Without it that expiry says "no option chain", and the legs wait untouched for an expiry that has options.
+        json.chain = json.chain.filter((r: ChainRow) => r.strike > 0)
         setData(json)
         if (json.expiry && json.chain.length && legsRef.current.some((l) => l.expiry !== json.expiry)) {
           const m = moveLegsToExpiry(legsRef.current, json.chain, json.expiry)

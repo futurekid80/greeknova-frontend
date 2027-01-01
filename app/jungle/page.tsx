@@ -94,6 +94,9 @@ export default function OptionsJungle() {
   const volRef  = useRef<number|null>(20)
   const strikeZoneRef = useRef('all')
 
+  // Old /volume links land here with ?tab=volume
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('tab') === 'volume') setTab('vol') }, [])
+
   const fetchData = useCallback(async () => {
     setLoading(true)
     try {

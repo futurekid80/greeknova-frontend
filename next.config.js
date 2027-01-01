@@ -24,6 +24,8 @@ const nextConfig = {
         destination: 'https://app.greeknova.com/:path?moved=1',
         permanent: false,
       },
+      // Jan 1 2027: the Volume Spike Scanner repeated the Volume Spikes tab of Options Jungle (same rule, fewer columns).
+      { source: '/volume', destination: '/jungle?tab=volume', permanent: false },
     ]
   },
   async rewrites() {

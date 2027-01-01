@@ -83,7 +83,6 @@ export const WIDGETS: Widget[] = [
 
   // ── Alerts & Scanners ─────────────────────────────────────────────────
   { key: 'alerts',             label: 'Alerts',                   description: 'Your live alert feed',                                 href: '/alerts',               destination: 'alerts', defaultEnabled: true },
-  { key: 'volume',             label: 'Volume Scanner',           description: 'Unusual volume scanner',                               href: '/volume',               destination: 'alerts', defaultEnabled: false },
   { key: 'spotvolume',         label: 'Spot Volume Breakout',     description: 'Cash-market volume breakout scanner',                  href: '/spotvolume',           destination: 'alerts', defaultEnabled: false },
   // Oct 18 2026: 'Trend Ignition' removed -- this route (/trend-ignition)
   // is entirely CommodityNova/MCX backend logic (commoditynova/mcx_*.py),

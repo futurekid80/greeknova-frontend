@@ -55,7 +55,6 @@ const NAV_GROUPS = [
       { href: '/jungle',      label: '🌿 Options Jungle' },
       { href: '/signals/wall-migration', label: '🧱 Wall Migration' },
       { href: '/first-hour-breakout', label: '🌅 First Hour Breakout' },
-      { href: '/volume',      label: '📊 Volume Scanner' },
       { href: '/spotvolume',  label: '⚡ Spot Volume Breakout' },
     ]
   },

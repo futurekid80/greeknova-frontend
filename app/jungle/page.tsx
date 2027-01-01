@@ -204,7 +204,7 @@ export default function OptionsJungle() {
       const av = getVal(a)
       const bv = getVal(b)
       if (typeof av === 'string') return av.localeCompare(bv as string) * sortDir
-      return ((bv as number) - (av as number)) * sortDir
+      return ((av as number) - (bv as number)) * sortDir   // -1 (the ↓ arrow) = largest first
     })
 
   const volFiltered = (data?.vol_bursts || [])

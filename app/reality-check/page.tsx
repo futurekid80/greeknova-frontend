@@ -12,8 +12,10 @@ type Card = {
   cost?: { wait_days: number; need_points: number | null; need_pct: number | null; still_1d: number; still_wait: number; against_1pct: number; iv: number; iv_usual: number | null; iv_to_usual: number | null }
   normal_range?: number; normal_range_pct?: number; thin: boolean
   facts: { day?: Leg; hour?: Leg; futures?: { oi_pct: number; price_pct: number } }
+  levels?: { since: string | null; rows: Level[]; beyond: number } | null
   signals: { direction: string; event: string; timeframe: string; time: string; price: number | null; cases: number | null }[]
 }
+type Level = { name: string; level: number; crossed_at: string | null; beyond: boolean; points: number }
 type Names = { date: string | null; names: { symbol: string; direction: string; time: string }[] }
 
 const n0 = (x: number) => Math.round(x).toLocaleString('en-IN')
@@ -135,6 +137,26 @@ export default function RealityCheck() {
                 {!ivHigh && k.iv_usual != null && <p className="text-xs text-gray-500 mt-1">IV is {n0(k.iv)}%, {k.iv < k.iv_usual * 0.9 ? 'below' : 'close to'} its usual {n0(k.iv_usual)}%.</p>}
               </>
             ) : <p className="text-sm text-gray-400 mt-4">This option&apos;s last price does not fit the stock&apos;s price, so the cost of waiting cannot be worked out.</p>}
+
+            {!!c.levels?.rows.length && (
+              <div className="border-t border-gray-800 mt-4 pt-3">
+                <p className="text-sm font-medium mb-1">Has price crossed a {call ? 'high' : 'low'}?</p>
+                <p className={`text-xs mb-1 ${c.levels.beyond ? 'text-emerald-400' : 'text-amber-300'}`}>
+                  {c.levels.beyond === 0 ? `In between: not ${call ? 'above' : 'below'} any of these levels.` : `${call ? 'Above' : 'Below'} ${c.levels.beyond} of ${c.levels.rows.length} levels.`}
+                  {c.levels.since && <span className="text-gray-500"> Hour and day {call ? 'high' : 'low'} are from before the {c.levels.since} signal.</span>}
+                </p>
+                {c.levels.rows.map(x => (
+                  <div key={x.name} className="flex justify-between gap-4 py-1.5 text-sm">
+                    <span className="text-gray-400">{x.name} <span className="text-gray-500">{rs(x.level)}</span></span>
+                    <span className={`text-right font-medium ${x.beyond ? 'text-emerald-400' : 'text-gray-100'}`}>
+                      {x.beyond ? `✓ ${call ? 'Above' : 'Below'}${x.crossed_at ? `, crossed ${x.crossed_at}` : ''}` : x.points < 0.05 ? 'At the level' : `${pts(x.points)} points away`}
+                      {!x.beyond && x.crossed_at && <span className="block text-xs font-normal text-amber-300">crossed {x.crossed_at}, back inside</span>}
+                    </span>
+                  </div>
+                ))}
+                {call && <p className="text-xs text-gray-500 mt-1">In 552 past bullish ADX signals, about half never crossed the day&apos;s high afterwards. Two in three of those ended the day lower.</p>}
+              </div>
+            )}
 
             {(c.facts.day || c.facts.hour || c.facts.futures) && (
               <div className="border-t border-gray-800 mt-4 pt-3">

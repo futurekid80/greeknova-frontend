@@ -107,6 +107,30 @@ function OiLevelsCard({ levels, past, spot, symbol }: { levels: OiLevels; past?:
   )
 }
 
+// Jan 1 2027: the two readings that decide whether premium is rich, in one line. Near strikes only, both sides. It describes the
+// page and singles out no strike: in our own history a strike with high IV kept no more than its neighbours on the same day.
+function PremiumCheck({ rows }: { rows: VrpCandidate[] }) {
+  const near = rows.filter((c) => c.group === 'near')
+  const vrp = near.map((c) => c.vrp).filter((v): v is number => v !== null).sort((a, b) => a - b)
+  const pct = near.map((c) => c.iv_percentile).filter((v): v is number => v !== null).sort((a, b) => a - b)
+  if (vrp.length < 2) return null
+  const mid = (x: number[]) => (x[Math.floor((x.length - 1) / 2)] + x[Math.ceil((x.length - 1) / 2)]) / 2
+  const sg = (v: number) => `${v > 0 ? '+' : ''}${fmt(v, 1)}`
+  const range = (a: string, b: string) => (a === b ? a : `${a} to ${b}`)
+  const cost = mid(vrp) >= 1 ? 1 : mid(vrp) <= -1 ? -1 : 0
+  const level = pct.length < 2 ? null : mid(pct) >= 70 ? 1 : mid(pct) <= 30 ? -1 : 0
+  const first = `${cost > 0 ? 'costly' : cost < 0 ? 'cheap' : 'about fair'} against recent movement (VRP ${range(sg(vrp[0]), sg(vrp[vrp.length - 1]))})`
+  const second = level === null ? 'IV history is still collecting for these strikes'
+    : `IV is ${level > 0 ? 'high' : level < 0 ? 'low' : 'mid-range'} against its own history (${range(`P${fmt(pct[0], 0)}`, `P${fmt(pct[pct.length - 1], 0)}`)})`
+  const agree = level !== null && cost === level
+  const verdict = level === null ? '' : agree ? (cost > 0 ? ' High on both counts.' : cost < 0 ? ' Low on both counts.' : ' Nothing unusual.') : ' Mixed.'
+  return (
+    <div className="mb-4 rounded-xl border border-gray-800 bg-gray-900/40 px-4 py-3 text-sm text-gray-300">
+      <b className="text-white">Premium check (near strikes):</b> {first}, {level !== null && !agree && cost !== 0 ? 'but' : 'and'} {second}.{verdict}
+    </div>
+  )
+}
+
 type VrpScan = {
   symbol: string
   expiry: string
@@ -563,6 +587,8 @@ function VrpScanner() {
             </div>
           )}
 
+          <PremiumCheck rows={[...data.ce_candidates, ...data.pe_candidates]} />
+
           {data.oi_levels && <OiLevelsCard levels={data.oi_levels} past={data.oi_levels_past} spot={data.spot} symbol={symbol} />}
 
           <div className="flex flex-wrap gap-5 mb-3">
@@ -578,7 +604,16 @@ function VrpScanner() {
 
           <details className="rounded-lg border border-gray-800 bg-[#0c0c16] p-4 text-xs text-gray-400 leading-relaxed">
             <summary className="cursor-pointer text-gray-300 font-semibold">How to read this</summary>
-            <ul className="mt-3 space-y-2 list-disc pl-5">
+            <p className="mt-3 text-gray-200 font-semibold">Reading this page in 4 steps</p>
+            <ol className="mt-2 space-y-2 list-decimal pl-5">
+              <li><b className="text-gray-200">Is premium costly?</b> Positive VRP and Extra ₹ mean options are priced for more movement than the index has been making.</li>
+              <li><b className="text-gray-200">Is IV high for itself?</b> Check IV %ile. If it is low, premium looks costly only because the market has been quiet, and that can change fast.</li>
+              <li><b className="text-gray-200">Where is the index?</b> See how close it is to the OI support and resistance. These show where positions are heavy, not where price will stop.</li>
+              <li><b className="text-gray-200">Premium against odds.</b> Nearer strikes pay more and are crossed more often. A PoP of 69% still means about 3 in 10 are crossed.</li>
+            </ol>
+            <p className="mt-2">This page does not show direction or suggest a trade. For education only.</p>
+            <p className="mt-4 text-gray-200 font-semibold">What each column means</p>
+            <ul className="mt-2 space-y-2 list-disc pl-5">
               <li><b>Near, Middle, Far:</b> strikes are grouped by PoP, so a near strike is compared with other near strikes. IV naturally rises further from spot (normal skew), so on VRP points alone the furthest strike nearly always looks richest. Far strikes stay folded until you open them.</li>
               <li><b className="text-emerald-400">Extra ₹:</b> the option&apos;s price minus what the index&apos;s actual movement over the last 10 sessions would justify. It is VRP in rupees. Near strikes carry more of it, and also more risk: they are crossed far more often.</li>
               <li><b>Breakeven and past moves (near strikes):</b> the level where a seller&apos;s premium is used up, and how often the index finished beyond that distance over the same number of trading days in about the past year. History only, not a forecast.</li>

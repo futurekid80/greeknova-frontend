@@ -27,13 +27,14 @@ interface VolSpike {
   is_index: boolean; is_otm: boolean; otm_pct: number; strikes_away: number | null
   volume: number; oi: number; old_volume: number; new_volume: number
   vol_pct: number; oi_pct: number; vol_signal: 'FRESH_BUILD' | 'UNWINDING' | 'CHURN'
+  x_usual: number; vol_5m: number; value_5m: number   // last 5 minutes against this contract's own average 5 minutes today
 }
 
 interface JungleData {
   date: string; ts_new: string; ts_old: string
   open_time: string; close_time: string; snapshots: number
   oi_threshold: number; vol_threshold: number; strike_zone: string
-  oi_spikes: OISpike[]; vol_spikes: VolSpike[]
+  oi_spikes: OISpike[]; vol_bursts?: VolSpike[]
   oi_total: number; vol_total: number
 }
 
@@ -51,11 +52,13 @@ const INTERP_META: Record<string, { color: string; bg: string; border: string; i
 const VOL_META: Record<string, { color: string; bg: string; border: string; icon: string; label: string }> = {
   FRESH_BUILD: { color: 'text-emerald-400', bg: 'bg-emerald-950/30', border: 'border-emerald-800/40', icon: '🌱', label: 'Fresh Build' },
   UNWINDING:   { color: 'text-red-400',     bg: 'bg-red-950/30',     border: 'border-red-800/40',     icon: '🔻', label: 'Unwinding' },
-  CHURN:       { color: 'text-amber-400',   bg: 'bg-amber-950/30',   border: 'border-amber-800/40',   icon: '🔄', label: 'Churn' },
+  CHURN:       { color: 'text-amber-400',   bg: 'bg-amber-950/30',   border: 'border-amber-800/40',   icon: '🔄', label: 'Intraday' },
 }
 
 const OI_PRESETS:  (number | null)[] = [5, 10, 15, null]
-const VOL_PRESETS: (number | null)[] = [20, 50, 100, null]
+const VOL_PRESETS: (number | null)[] = [10, 5, null]
+const fmtX = (x: number) => (x > 50 ? '>50x' : `${x >= 10 ? Math.round(x) : x}x`)
+const fmtRs = (n: number) => (n >= 10000000 ? `₹${(n/10000000).toFixed(2)} Cr` : `₹${(n/100000).toFixed(1)} L`)
 
 function fmtOI(n: number) {
   const abs = Math.abs(n)
@@ -74,7 +77,7 @@ export default function OptionsJungle() {
   const [loading, setLoading]       = useState(true)
   const [tab, setTab]               = useState<'oi' | 'vol'>('oi')
   const [oiThreshold, setOiThreshold]   = useState<number|null>(5)
-  const [volThreshold, setVolThreshold] = useState<number|null>(20)
+  const [volThreshold, setVolThreshold] = useState<number|null>(5)
   const [dirFilter, setDirFilter]       = useState<'all'|'BUILD'|'UNWIND'>('all')
   const [interpFilter, setInterpFilter] = useState<string>('all')
   const [sortBy, setSortBy]             = useState<string>('oi_pct')
@@ -132,9 +135,9 @@ export default function OptionsJungle() {
 
   function handleDateChange(d: string) { setDate(d); dateRef.current = d; fetchData() }
   function handleOIPreset(v: number | null) { setOiThreshold(v); oiRef.current = v; fetchData() }
-  function handleVolPreset(v: number | null) { setVolThreshold(v); volRef.current = v; fetchData() }
+  function handleVolPreset(v: number | null) { setVolThreshold(v) }
   function handleStrikeZone(z: string) { setStrikeZone(z); strikeZoneRef.current = z; fetchData() }
-  const [volSortBy, setVolSortBy] = useState<string>('vol_pct')
+  const [volSortBy, setVolSortBy] = useState<string>('x_usual')
   const [volSortDir, setVolSortDir] = useState<1|-1>(-1)
   function sortToggle(col: string) { if (sortBy === col) setSortDir(d => d === -1 ? 1 : -1); else { setSortBy(col); setSortDir(-1) } }
   function volSortToggle(col: string) { if (volSortBy === col) setVolSortDir(d => d === -1 ? 1 : -1); else { setVolSortBy(col); setVolSortDir(-1) } }
@@ -204,8 +207,8 @@ export default function OptionsJungle() {
       return ((bv as number) - (av as number)) * sortDir
     })
 
-  const volFiltered = (data?.vol_spikes || [])
-    .filter(s => volThreshold === null || s.vol_pct >= volThreshold)
+  const volFiltered = (data?.vol_bursts || [])
+    .filter(s => volThreshold === null || s.x_usual >= volThreshold)
     .filter(s => !searchTerm || s.symbol.includes(searchTerm))
     .filter(s => volSigFilter === 'all' || s.vol_signal === volSigFilter)
     .filter(s => typeFilter === 'all' || s.option_type === typeFilter)
@@ -216,7 +219,9 @@ export default function OptionsJungle() {
         return av.localeCompare(bv) * volSortDir
       }
       const getVal = (s: any) => {
-        if (volSortBy === 'vol_pct') return s.vol_pct
+        if (volSortBy === 'x_usual') return s.x_usual
+        if (volSortBy === 'value_5m') return s.value_5m
+        if (volSortBy === 'vol_5m') return s.vol_5m
         if (volSortBy === 'oi_pct') return Math.abs(s.oi_pct)
         if (volSortBy === 'ltp_chg_pct') return Math.abs(s.ltp_chg_pct)
         if (volSortBy === 'new_volume') return s.new_volume
@@ -224,7 +229,7 @@ export default function OptionsJungle() {
         if (volSortBy === 'strike') return Number(s.strike)
         return s.last_price
       }
-      return (getVal(b) - getVal(a)) * volSortDir
+      return (getVal(a) - getVal(b)) * volSortDir   // -1 (the ↓ arrow) = largest first
     })
 
   // ── Two-way detection for OI spikes ──────────────────────────────────────
@@ -358,7 +363,7 @@ export default function OptionsJungle() {
           <div className="bg-amber-950/20 border border-amber-800/40 rounded-xl p-4">
             <p className="text-xs text-gray-500 mb-1">⚡ Vol Spikes</p>
             <p className="text-2xl font-black text-amber-400">{volFiltered.length}</p>
-            <p className="text-xs text-gray-600">{volThreshold === null ? 'all signals' : `above ${volThreshold}% surge`}</p>
+            <p className="text-xs text-gray-600">{`${volThreshold ?? 3}x usual or more`}</p>
           </div>
           <div className="bg-violet-950/20 border border-violet-800/40 rounded-xl p-4">
             <p className="text-xs text-gray-500 mb-1">🌱 Fresh Builds</p>
@@ -392,19 +397,19 @@ export default function OptionsJungle() {
             </div>
             <div className="w-px h-8 bg-gray-800"/>
             <div className="flex items-center gap-3">
-              <span className="text-xs text-gray-500 whitespace-nowrap">⚡ Vol threshold:</span>
+              <span className="text-xs text-gray-500 whitespace-nowrap">⚡ Volume, times usual:</span>
               <div className="flex gap-1.5">
                 {VOL_PRESETS.map(v => {
                   const count = v === null
-                    ? (data?.vol_spikes || []).length
-                    : (data?.vol_spikes || []).filter(s => s.vol_pct >= v).length
+                    ? (data?.vol_bursts || []).length
+                    : (data?.vol_bursts || []).filter(s => s.x_usual >= v).length
                   const isActive = volThreshold === v
                   return (
                     <button key={String(v)} onClick={() => handleVolPreset(v)}
                       className={`flex flex-col items-center px-3 py-1.5 rounded-lg border text-xs font-bold transition-all ${isActive
                         ? 'bg-amber-950/60 text-amber-400 border-amber-700'
                         : 'bg-gray-800/40 text-gray-500 border-gray-700 hover:text-white'}`}>
-                      <span>{v === null ? 'All →' : `${v}%`}</span>
+                      <span>{`${v ?? 3}x+`}</span>
                       {data && <span className={`text-[10px] font-normal mt-0.5 ${isActive ? 'text-amber-600' : 'text-gray-600'}`}>{count}</span>}
                     </button>
                   )
@@ -477,7 +482,7 @@ export default function OptionsJungle() {
               <div>
                 <p className="text-xs text-amber-400 font-bold mb-2">⚡ Volume Activity ({aerialVol.length} strikes)</p>
                 {aerialVol.length === 0 ? (
-                  <p className="text-xs text-gray-600">No volume spikes above {volThreshold}%</p>
+                  <p className="text-xs text-gray-600">No volume burst of {volThreshold ?? 3}x usual in the last 5 minutes</p>
                 ) : (
                   <div className="space-y-2">
                     {aerialVol.map((s, i) => {
@@ -489,12 +494,12 @@ export default function OptionsJungle() {
                               <span className="text-sm font-black text-white">{s.strike.toLocaleString()} {s.option_type}</span>
                               <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${m.color}`}>{m.icon} {m.label}</span>
                             </div>
-                            <span className="text-sm font-black text-amber-400">+{s.vol_pct}% vol</span>
+                            <span className="text-sm font-black text-amber-400">{fmtX(s.x_usual)} usual</span>
                           </div>
                           <div className="flex gap-4 text-xs text-gray-500">
                             <span>LTP: <span className="text-white">₹{s.last_price}</span></span>
                             <span>OI Δ: <span className={s.oi_pct > 0 ? 'text-emerald-400' : 'text-red-400'}>{s.oi_pct > 0 ? '+' : ''}{s.oi_pct}%</span></span>
-                            <span>Vol: <span className="text-gray-300">{fmtOI(s.new_volume)}</span></span>
+                            <span>Traded: <span className="text-gray-300">{fmtRs(s.value_5m)}</span></span>
                           </div>
                         </div>
                       )
@@ -599,7 +604,7 @@ export default function OptionsJungle() {
               {(['all','FRESH_BUILD','UNWINDING','CHURN'] as const).map(f => (
                 <button key={f} onClick={() => setVolSigFilter(f)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${volSigFilter===f ? 'bg-white text-gray-900 border-white' : 'bg-gray-900/40 text-gray-400 border-gray-800 hover:text-white'}`}>
-                  {f==='all'?'◈ All':f==='FRESH_BUILD'?'🌱 Fresh Build':f==='UNWINDING'?'🔻 Unwinding':'🔄 Churn'}
+                  {f==='all'?'◈ All':f==='FRESH_BUILD'?'🌱 Fresh Build':f==='UNWINDING'?'🔻 Unwinding':'🔄 Intraday'}
                   <span className="ml-1 opacity-60">{f==='all'?volFiltered.length:f==='FRESH_BUILD'?volFresh:f==='UNWINDING'?volUnwind:volChurn}</span>
                 </button>
               ))}
@@ -614,6 +619,12 @@ export default function OptionsJungle() {
           ))}
         </div>
 
+        {tab === 'vol' && (
+          <p className="text-xs text-gray-500 mb-2">
+            Times usual: volume in the last 5 minutes against this strike&apos;s own average 5 minutes today. Trades under ₹5 lakh are left out.
+            Fresh Build: OI up over 5%. Unwinding: OI down over 5%. Intraday: OI little changed, mostly same-day buying and selling.
+          </p>
+        )}
         <p className="text-xs text-gray-600 mb-4">
           {tab === 'oi' ? oiFiltered.length : volFiltered.length} signals · {data?.open_time} → {data?.close_time} IST
         </p>
@@ -742,8 +753,8 @@ export default function OptionsJungle() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-gray-900/60 border-b border-gray-800">
-                    {['Symbol','Strike','Type','Vol Signal','Vol Δ%','OI Δ%','LTP Δ%','New Vol','% Away','LTP'].map((h,i)=>{
-                      const colMap: Record<string,string> = {'Vol Δ%':'vol_pct','OI Δ%':'oi_pct','LTP Δ%':'ltp_chg_pct','New Vol':'new_volume','% Away':'otm_pct','LTP':'last_price'}
+                    {['Symbol','Strike','Type','Vol Signal','Times usual','OI Δ%','LTP Δ%','Traded (5 min)','% Away','LTP'].map((h,i)=>{
+                      const colMap: Record<string,string> = {'Times usual':'x_usual','OI Δ%':'oi_pct','LTP Δ%':'ltp_chg_pct','Traded (5 min)':'value_5m','% Away':'otm_pct','LTP':'last_price'}
                       const col = colMap[h]
                       return col ? (
                         <th key={h} onClick={() => volSortToggle(col)} className={`text-xs font-semibold text-gray-500 px-4 py-3.5 text-right cursor-pointer hover:text-white transition-colors select-none ${i===9?'pr-5':''}`}>
@@ -784,14 +795,14 @@ export default function OptionsJungle() {
                             {m.icon} {m.label}
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 text-right text-sm font-black text-amber-400">+{s.vol_pct}%</td>
+                        <td className="px-4 py-3.5 text-right text-sm font-black text-amber-400">{fmtX(s.x_usual)}</td>
                         <td className={`px-4 py-3.5 text-right text-sm font-semibold ${s.oi_pct > 0 ? 'text-emerald-400' : s.oi_pct < 0 ? 'text-red-400' : 'text-gray-500'}`}>
                           {s.oi_pct > 0 ? '+' : ''}{s.oi_pct}%
                         </td>
                         <td className={`px-4 py-3.5 text-right text-sm font-semibold ${s.ltp_chg_pct > 0 ? 'text-emerald-400' : s.ltp_chg_pct < 0 ? 'text-red-400' : 'text-gray-500'}`}>
                           {s.ltp_chg_pct > 0 ? '+' : ''}{s.ltp_chg_pct}%
                         </td>
-                        <td className="px-4 py-3.5 text-right text-sm text-gray-300">{fmtOI(s.new_volume)}</td>
+                        <td className="px-4 py-3.5 text-right text-sm text-gray-300">{fmtRs(s.value_5m)}<p className="text-[11px] text-gray-500">{fmtOI(s.vol_5m)} qty</p></td>
                         <td className="px-4 py-3.5 text-right text-sm">
                           {(() => {
                             const signed = s.option_type === 'CE'
@@ -815,8 +826,8 @@ export default function OptionsJungle() {
           ) : (
             <div className="flex flex-col items-center justify-center py-20 text-center border border-gray-800/50 rounded-2xl">
               <div className="text-4xl mb-4">⚡</div>
-              <h3 className="text-lg font-bold text-gray-400 mb-2">No volume spikes above {volThreshold}%</h3>
-              <p className="text-sm text-gray-600">Try the 20% preset to see more signals</p>
+              <h3 className="text-lg font-bold text-gray-400 mb-2">No volume burst of {volThreshold ?? 3}x usual in the last 5 minutes</h3>
+              <p className="text-sm text-gray-600">Try 3x+ to see more. The first bursts show after about 9:35 am, once each strike has a usual volume.</p>
             </div>
           )
         )}

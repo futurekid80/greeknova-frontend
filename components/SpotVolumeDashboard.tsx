@@ -6,28 +6,34 @@ import { useMemo, useState } from 'react'
 import { RefreshCw, Zap } from 'lucide-react'
 
 type Any = any
-type Key = 'all' | 'bo_vol' | 'bo_novol' | 'bursting' | 'pausing'
+type Key = 'all' | 'bo_vol' | 'bo_novol' | 'bd_vol' | 'bd_novol' | 'bursting' | 'pausing'
 
 const STATE_CHIP: Record<string, string> = {
   bo_vol: 'bg-emerald-950/50 text-emerald-300 border-emerald-700/60',
   bo_novol: 'bg-amber-950/50 text-amber-300 border-amber-700/60',
+  bd_vol: 'bg-red-950/50 text-red-300 border-red-700/60',
+  bd_novol: 'bg-rose-950/30 text-rose-300/80 border-rose-800/50',
   bursting: 'bg-orange-950/50 text-orange-300 border-orange-700/60',
   pausing: 'bg-cyan-950/50 text-cyan-300 border-cyan-700/60',
 }
 const STATE_LABEL: Record<string, string> = {
   bo_vol: '📈 Breakout with volume',
   bo_novol: '⚡ Breakout without volume',
+  bd_vol: '📉 Breakdown with volume',
+  bd_novol: '📉 Breakdown without volume',
   bursting: '🔥 Bursting now',
   pausing: '⏸ Pausing',
 }
 const STATE_HINT: Record<string, string> = {
   bo_vol: 'Price traded above the burst day’s high, and the breakout day’s volume was 1.5× its normal level or more.',
   bo_novol: 'Price traded above the burst day’s high, but volume is below 1.5× its normal level (it may still build during the day). A move without volume is often less reliable.',
+  bd_vol: 'Price traded below the burst day’s low, and today’s volume is 1.5× its normal level or more.',
+  bd_novol: 'Price traded below the burst day’s low, but volume is below 1.5× its normal level (it may still build during the day).',
   bursting: 'A volume burst (2× normal or more) is happening today. Its high is still forming, so there is nothing to break out above yet.',
   pausing: 'A burst happened on an earlier day and price has not yet traded above that day’s high.',
 }
 const BAR_CLS: Record<string, string> = {
-  bo_vol: 'bg-emerald-500', bo_novol: 'bg-amber-500', bursting: 'bg-orange-500', pausing: 'bg-cyan-500',
+  bo_vol: 'bg-emerald-500', bo_novol: 'bg-amber-500', bd_vol: 'bg-red-500', bd_novol: 'bg-rose-500', bursting: 'bg-orange-500', pausing: 'bg-cyan-500',
 }
 
 const fmtDate = (d?: string) => {
@@ -35,7 +41,8 @@ const fmtDate = (d?: string) => {
 }
 const fmtVol = (v: number) => v >= 1e7 ? `${(v / 1e7).toFixed(2)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(2)}L` : Number(v).toLocaleString()
 const istDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })  // YYYY-MM-DD
-const keyOf = (r: Any): Key => r.state === 'breakout' ? (r.confirmed ? 'bo_vol' : 'bo_novol') : r.state === 'bursting' ? 'bursting' : 'pausing'
+const crossed = (r: Any) => r.state === 'breakout' || r.state === 'breakdown'
+const keyOf = (r: Any): Key => r.state === 'breakout' ? (r.confirmed ? 'bo_vol' : 'bo_novol') : r.state === 'breakdown' ? (r.confirmed ? 'bd_vol' : 'bd_novol') : r.state === 'bursting' ? 'bursting' : 'pausing'
 
 function Pill({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: React.ReactNode; title?: string }) {
   return (
@@ -70,9 +77,9 @@ function VolBar({ ratio, cls }: { ratio?: number | null; cls: string }) {
 }
 
 export default function SpotVolumeDashboard({
-  rows, towerRows, futMap, scanned, generatedAt, loading, updatedAt, countdown, onRefresh,
+  rows: upRows, downRows, towerRows, futMap, scanned, generatedAt, loading, updatedAt, countdown, onRefresh,
 }: {
-  rows: Any[]; towerRows: Any[]; futMap: Record<string, number>
+  rows: Any[]; downRows: Any[]; towerRows: Any[]; futMap: Record<string, number>
   scanned: number; generatedAt: string; loading: boolean; updatedAt: Date | null; countdown: number; onRefresh: () => void
 }) {
   const [view, setView] = useState<Key>('all')
@@ -81,11 +88,18 @@ export default function SpotVolumeDashboard({
   const [candle, setCandle] = useState<'all' | 'green' | 'red'>('all')
   const [sort, setSort] = useState<'default' | 'vol'>('default')
 
+  // One row per stock: a breakdown replaces the same stock's pausing / bursting row, never a breakout.
+  const rows = useMemo(() => {
+    const up = new Set(upRows.filter(r => r.state === 'breakout').map(r => r.symbol))
+    const downs = downRows.filter(r => !up.has(r.symbol)), down = new Set(downs.map(r => r.symbol))
+    return [...upRows.filter(r => !down.has(r.symbol)), ...downs]
+  }, [upRows, downRows])
+
   const today = istDay(new Date())
-  const isNew = (r: Any) => r.state === 'breakout' ? (r.breakout_date || '').slice(0, 10) === today : r.state === 'bursting'
+  const isNew = (r: Any) => crossed(r) ? (r.breakout_date || '').slice(0, 10) === today : r.state === 'bursting'
   const counts = useMemo(() => {
-    const c: Record<string, number> = { bo_vol: 0, bo_novol: 0, bursting: 0, pausing: 0, newToday: 0 }
-    rows.forEach(r => { c[keyOf(r)]++; if (r.state === 'breakout' && isNew(r)) c.newToday++ })
+    const c: Record<string, number> = { bo_vol: 0, bo_novol: 0, bd_vol: 0, bd_novol: 0, bursting: 0, pausing: 0, newToday: 0 }
+    rows.forEach(r => { c[keyOf(r)]++; if (crossed(r) && isNew(r)) c.newToday++ })
     return c
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, today])
@@ -97,9 +111,9 @@ export default function SpotVolumeDashboard({
       && (!todayOnly || isNew(r))
       && (candle === 'all' || (candle === 'green' ? r.burst_is_green === true : r.burst_is_green === false)))
     .sort((a, b) => {
-      const order: Record<Key, number> = { bo_vol: 0, bo_novol: 1, bursting: 2, pausing: 3, all: 9 }
-      const va = a.state === 'breakout' ? a.breakout_vol_ratio : a.burst_ratio
-      const vb = b.state === 'breakout' ? b.breakout_vol_ratio : b.burst_ratio
+      const order: Record<Key, number> = { bo_vol: 0, bd_vol: 1, bo_novol: 2, bd_novol: 3, bursting: 4, pausing: 5, all: 9 }
+      const va = crossed(a) ? a.breakout_vol_ratio : a.burst_ratio
+      const vb = crossed(b) ? b.breakout_vol_ratio : b.burst_ratio
       if (sort === 'vol') return (vb ?? 0) - (va ?? 0)
       return order[keyOf(a)] - order[keyOf(b)] || (vb ?? 0) - (va ?? 0)
     }),
@@ -126,7 +140,7 @@ export default function SpotVolumeDashboard({
             <Zap size={24} className="text-amber-400" /> Spot Volume Breakout
           </h1>
           <p className="text-gray-500 text-sm mt-1 max-w-2xl">
-            Burst → pause → breakout, measured on real cash-market volume, which avoids the false readings futures volume gives in rollover weeks. Educational screening only: it describes volume and price behaviour, not what happens next.
+            Burst → pause → breakout or breakdown, measured on real cash-market volume, which avoids the false readings futures volume gives in rollover weeks. Educational screening only: it describes volume and price behaviour, not what happens next.
           </p>
           {scanned > 0 && <p className="text-xs text-gray-600 mt-1">Scanned {scanned} stocks{scanStamp ? ` · scan data from ${scanStamp} IST` : ''}</p>}
         </div>
@@ -171,16 +185,18 @@ export default function SpotVolumeDashboard({
       )}
 
       {/* Stat strip — tap a card to filter */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">
         <Stat label="📈 Breakout with volume" value={counts.bo_vol} sub="broke the burst high, volume ≥ 1.5× normal" cls="bg-emerald-950/20 border-emerald-800/40"
           onClick={() => setView(view === 'bo_vol' ? 'all' : 'bo_vol')} active={view === 'bo_vol'} />
         <Stat label="⚡ Breakout without volume" value={counts.bo_novol} sub="broke the burst high, volume still below 1.5×" cls="bg-amber-950/20 border-amber-800/40"
           onClick={() => setView(view === 'bo_novol' ? 'all' : 'bo_novol')} active={view === 'bo_novol'} />
+        <Stat label="📉 Breakdown with volume" value={counts.bd_vol} sub="fell below the burst low, volume ≥ 1.5× normal" cls="bg-red-950/20 border-red-800/40"
+          onClick={() => setView(view === 'bd_vol' ? 'all' : 'bd_vol')} active={view === 'bd_vol'} />
         <Stat label="🔥 Bursting now" value={counts.bursting} sub="volume burst forming today" cls="bg-orange-950/20 border-orange-800/40"
           onClick={() => setView(view === 'bursting' ? 'all' : 'bursting')} active={view === 'bursting'} />
         <Stat label="⏸ Pausing" value={counts.pausing} sub="burst earlier, not yet above its high" cls="bg-cyan-950/20 border-cyan-800/40"
           onClick={() => setView(view === 'pausing' ? 'all' : 'pausing')} active={view === 'pausing'} />
-        <Stat label="🆕 New today" value={counts.newToday} sub="breakouts that happened today" cls="bg-lime-950/20 border-lime-800/40"
+        <Stat label="🆕 New today" value={counts.newToday} sub="breakouts and breakdowns today" cls="bg-lime-950/20 border-lime-800/40"
           onClick={() => setTodayOnly(!todayOnly)} active={todayOnly} />
       </div>
 
@@ -193,11 +209,13 @@ export default function SpotVolumeDashboard({
           <Pill on={view === 'all'} onClick={() => setView('all')}>All</Pill>
           <Pill on={view === 'bo_vol'} onClick={() => setView('bo_vol')} title={STATE_HINT.bo_vol}>Breakout with volume</Pill>
           <Pill on={view === 'bo_novol'} onClick={() => setView('bo_novol')} title={STATE_HINT.bo_novol}>Breakout without volume</Pill>
+          <Pill on={view === 'bd_vol'} onClick={() => setView('bd_vol')} title={STATE_HINT.bd_vol}>Breakdown with volume</Pill>
+          <Pill on={view === 'bd_novol'} onClick={() => setView('bd_novol')} title={STATE_HINT.bd_novol}>Breakdown without volume</Pill>
           <Pill on={view === 'bursting'} onClick={() => setView('bursting')} title={STATE_HINT.bursting}>Bursting</Pill>
           <Pill on={view === 'pausing'} onClick={() => setView('pausing')} title={STATE_HINT.pausing}>Pausing</Pill>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Pill on={todayOnly} onClick={() => setTodayOnly(!todayOnly)} title="Only breakouts that happened today, plus bursts forming today">🆕 New today</Pill>
+          <Pill on={todayOnly} onClick={() => setTodayOnly(!todayOnly)} title="Only breakouts and breakdowns that happened today, plus bursts forming today">🆕 New today</Pill>
           <span className="text-[11px] text-gray-500 uppercase font-bold ml-2" title="The colour of the burst day’s candle. Green = it closed up (buyers stepped in). Red = it closed down (often a selling climax).">Burst candle ⓘ</span>
           {(['all', 'green', 'red'] as const).map(c => <Pill key={c} on={candle === c} onClick={() => setCandle(c)}>{c === 'all' ? 'All' : c === 'green' ? '🟢 Green' : '🔴 Red'}</Pill>)}
           <span className="text-[11px] text-gray-500 uppercase font-bold ml-2">Sort</span>
@@ -215,11 +233,11 @@ export default function SpotVolumeDashboard({
             <th className={th}>Symbol</th>
             <th className={th}>State</th>
             <th className={thr}>CMP</th>
-            <th className={thr} title="Spot (cash-market) volume vs its normal level. For breakouts this is the breakout day; for bursts it is the burst day. The bar is capped at 6×.">Spot volume ⓘ</th>
+            <th className={thr} title="Spot (cash-market) volume vs its normal level. For breakouts and breakdowns this is the day price crossed; for bursts it is the burst day. The bar is capped at 6×.">Spot volume ⓘ</th>
             <th className={thr} title="Futures volume vs its normal level, for comparison. A red ⚠️ means spot and futures disagree noticeably, often a rollover-week effect on the futures side.">Futures vol ⓘ</th>
             <th className={th}>Burst day</th>
-            <th className={thr}>Burst high</th>
-            <th className={th}>Breakout / since</th>
+            <th className={thr} title="The burst day’s high. For a breakdown, its low.">Burst level ⓘ</th>
+            <th className={th}>Crossed / since</th>
           </tr></thead>
           <tbody>
             {shown.length === 0 && (
@@ -230,7 +248,7 @@ export default function SpotVolumeDashboard({
             {shown.map(r => {
               const k = keyOf(r)
               const fut = futMap[r.symbol]
-              const vr = r.state === 'breakout' ? r.breakout_vol_ratio : r.burst_ratio
+              const vr = crossed(r) ? r.breakout_vol_ratio : r.burst_ratio
               const divergent = fut != null && Math.abs(fut - (vr ?? 0)) >= 1.0
               return (
                 <tr key={r.symbol} className="border-b border-gray-800/50 hover:bg-gray-800/20">
@@ -239,11 +257,11 @@ export default function SpotVolumeDashboard({
                     {isNew(r) && <span className="ml-1.5 text-[10px] font-bold text-lime-300 bg-lime-950/50 border border-lime-700/50 rounded px-1 py-px align-middle" title="Happened today">NEW</span>}
                   </td>
                   <td className="px-3 py-2.5"><span title={STATE_HINT[k]} className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-md border whitespace-nowrap ${STATE_CHIP[k]}`}>{STATE_LABEL[k]}</span></td>
-                  <td className="px-3 py-2.5 text-right text-gray-300">{r.cmp?.toLocaleString() ?? '—'}</td>
+                  <td className="px-3 py-2.5 text-right text-gray-300">{r.cmp?.toLocaleString() ?? '—'}{r.state === 'breakdown' && r.cmp > r.burst_low && <p className="text-[10px] text-amber-300 whitespace-nowrap">back above the low</p>}</td>
                   <td className="px-3 py-2.5">
                     <VolBar ratio={vr} cls={BAR_CLS[k]} />
-                    {r.state === 'breakout' && <p className="text-[10px] text-gray-600 text-right">burst was {r.burst_ratio}× ({r.baseline_used})</p>}
-                    {r.state !== 'breakout' && <p className="text-[10px] text-gray-600 text-right">vs {r.baseline_used} avg</p>}
+                    {crossed(r) && <p className="text-[10px] text-gray-600 text-right">burst was {r.burst_ratio}× ({r.baseline_used})</p>}
+                    {!crossed(r) && <p className="text-[10px] text-gray-600 text-right">vs {r.baseline_used} avg</p>}
                   </td>
                   <td className={`px-3 py-2.5 text-right font-bold ${divergent ? 'text-red-400' : 'text-gray-400'}`}>
                     {fut != null ? `${fut}×` : '—'}{divergent && <span className="ml-1 text-[10px]" title="Spot and futures volume differ noticeably">⚠️</span>}
@@ -252,9 +270,9 @@ export default function SpotVolumeDashboard({
                     {fmtDate(r.burst_date)}
                     {r.burst_is_green != null && <span className="ml-1.5" title={r.burst_is_green ? 'Burst day closed green: buyers stepped in' : 'Burst day closed red: often a selling climax, not accumulation'}>{r.burst_is_green ? '🟢' : '🔴'}</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-right text-gray-400">{r.burst_high?.toLocaleString()}</td>
+                  <td className="px-3 py-2.5 text-right text-gray-400 whitespace-nowrap">{r.state === 'breakdown' ? <>{r.burst_low?.toLocaleString()} <span className="text-[10px] text-gray-600">low</span></> : <>{r.burst_high?.toLocaleString()} <span className="text-[10px] text-gray-600">high</span></>}</td>
                   <td className="px-3 py-2.5 text-gray-400 whitespace-nowrap">
-                    {r.state === 'breakout' ? fmtDate(r.breakout_date)
+                    {crossed(r) ? fmtDate(r.breakout_date)
                       : r.state === 'bursting' ? 'Forming today'
                       : <>
                           {r.pause_days} day{r.pause_days === 1 ? '' : 's'}
@@ -273,7 +291,7 @@ export default function SpotVolumeDashboard({
         </table>
       </div>
       <p className="text-[11px] text-gray-600 mt-3 leading-relaxed">
-        A pause is dropped from the list if price closes below the burst day’s low, because that is a failed setup, not a healthy hold.
+        A pause is dropped from the list if price closes below the burst day’s low, because that is a failed setup, not a healthy hold. That fall is shown as a breakdown on the day it happens.
         Volume multiples compare each day with the stock’s own recent average (5, 10 or 20 days, shown under the figure).
       </p>
     </div>

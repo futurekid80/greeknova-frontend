@@ -48,6 +48,7 @@ function fmtVol(v: number) {
 
 export default function SpotVolumeScanner() {
   const [rows, setRows] = useState<ScanRow[]>([])
+  const [downRows, setDownRows] = useState<any[]>([])
   const [towerRows, setTowerRows] = useState<TowerRow[]>([])
   const [futMap, setFutMap] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(false)
@@ -68,6 +69,7 @@ export default function SpotVolumeScanner() {
       ])
       if (scanRes?.results) {
         setRows(scanRes.results)
+        setDownRows(Array.isArray(scanRes.breakdowns) ? scanRes.breakdowns : [])
         setScanned(scanRes.scanned || 0)
         setGeneratedAt(scanRes.generated_at || '')
       }
@@ -109,7 +111,7 @@ export default function SpotVolumeScanner() {
     return (
       <div className="min-h-screen bg-[#07070e] text-white">
         <Navbar active="/spotvolume" />
-        <SpotVolumeDashboard rows={rows} towerRows={towerRows} futMap={futMap} scanned={scanned} generatedAt={generatedAt}
+        <SpotVolumeDashboard rows={rows} downRows={downRows} towerRows={towerRows} futMap={futMap} scanned={scanned} generatedAt={generatedAt}
           loading={loading} updatedAt={updatedAt} countdown={countdown} onRefresh={load} />
       </div>
     )

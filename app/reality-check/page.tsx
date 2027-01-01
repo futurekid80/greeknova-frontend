@@ -13,9 +13,15 @@ type Card = {
   normal_range?: number; normal_range_pct?: number; thin: boolean
   facts: { day?: Leg; hour?: Leg; futures?: { oi_pct: number; price_pct: number } }
   levels?: { since: string | null; rows: Level[]; beyond: number } | null
+  view?: View; writer?: Writer
   signals: { direction: string; event: string; timeframe: string; time: string; price: number | null; cases: number | null }[]
 }
 type Level = { name: string; level: number; crossed_at: string | null; beyond: boolean; points: number }
+type Writer = {
+  room_points: number; room_pct: number; room_days: number | null; results: string | null; wait_days?: number; still_1d?: number; still_wait?: number
+  normal_day_against?: number; worst_day_pct?: number; worst_day_against?: number; priced_move?: number; actual_move?: number; reach?: { hit: number; of: number; days: number }
+}
+type View = 'buyer' | 'writer'
 type Names = { date: string | null; names: { symbol: string; direction: string; time: string }[] }
 
 const n0 = (x: number) => Math.round(x).toLocaleString('en-IN')
@@ -25,12 +31,48 @@ const sg = (x: number, d = 1) => `${x > 0 ? '+' : ''}${x.toFixed(d)}`
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
 
-function Row({ l, r, sub, red }: { l: string; r: string; sub?: string; red?: boolean }) {
+function Row({ l, r, sub, red, green }: { l: string; r: string; sub?: string; red?: boolean; green?: boolean }) {
   return (
     <div className="flex justify-between gap-4 py-1.5 text-sm">
       <span className="text-gray-400">{l}{sub && <span className="block text-xs text-gray-500">{sub}</span>}</span>
-      <span className={`text-right font-medium whitespace-nowrap ${red ? 'text-red-400' : 'text-gray-100'}`}>{r}</span>
+      <span className={`text-right font-medium whitespace-nowrap ${red ? 'text-red-400' : green ? 'text-emerald-400' : 'text-gray-100'}`}>{r}</span>
     </div>
+  )
+}
+
+// The same option for someone who sold it.
+function WriterPart({ c, w }: { c: Card; w: Writer }) {
+  const call = c.option_type === 'CE', pc = (x: number) => `${sg(x)} (${sg(x / c.premium * 100, 0)}%)`
+  const ratio = w.priced_move && w.actual_move ? w.priced_move / w.actual_move : null
+  const rich = ratio == null ? '' : ratio >= 1.15 ? 'Rich' : ratio <= 0.9 ? 'Low' : 'Normal'
+  const days = w.normal_day_against && w.still_1d && w.still_1d > 0 ? -w.normal_day_against / w.still_1d : null
+  return (
+    <>
+      <div className="mt-4 rounded-lg bg-white/5 p-3">
+        <p className="text-xs text-gray-400">Room before the stock reaches the strike</p>
+        {w.room_points > 0
+          ? <p className="text-2xl font-semibold mt-0.5">{pts(w.room_points)} points <span className="text-sm font-normal text-gray-400">({w.room_pct.toFixed(1)}%)</span></p>
+          : <p className="text-base font-semibold mt-0.5">None: already past it by {pts(-w.room_points)} points</p>}
+        {w.room_points > 0 && w.room_days != null && c.normal_range != null && <p className="text-xs text-gray-400 mt-1">{w.room_days < 1 ? 'Less than one normal day' : `About ${w.room_days.toFixed(1)} normal days`}. This stock usually covers {pts(c.normal_range)} points between its high and low in a day.</p>}
+        {w.reach && <p className="text-xs text-gray-400 mt-1">Over the past year, it {call ? 'rose' : 'fell'} this far at some point within {w.reach.days} trading days <span className="text-gray-100 font-medium">{Math.round(w.reach.hit / w.reach.of * 100)}% of the time</span>.</p>}
+      </div>
+      {w.still_1d != null && (
+        <>
+          <p className="text-sm font-medium mt-4 mb-1">For someone who sold at ₹{rs(c.premium)}</p>
+          <Row l="Stock stands still, 1 day" r={sg(w.still_1d)} green />
+          {(w.wait_days || 0) > 1 && <Row l={`Stock stands still, ${w.wait_days} days`} sub="Weekends count" r={pc(w.still_wait!)} green />}
+          {w.normal_day_against != null && <Row l="One normal day against" sub={`Stock ${call ? 'rises' : 'falls'} ${pts(c.normal_range!)} points`} r={pc(w.normal_day_against)} red />}
+          {w.worst_day_against != null && <Row l="Worst day of the past year" sub={`Stock moves ${sg(w.worst_day_pct!)}%`} r={pc(w.worst_day_against)} red />}
+          {days != null && days >= 1 && <p className="text-xs text-amber-300 mt-1">One normal day against takes away what about {n0(days)} quiet day{Math.round(days) === 1 ? '' : 's'} would earn.</p>}
+        </>
+      )}
+      <div className="border-t border-gray-800 mt-4 pt-3">
+        <p className="text-sm font-medium mb-1">Is the premium rich?</p>
+        {ratio != null && <Row l="Premium for this stock" sub={`Priced for ${pts(w.priced_move!)} points a day. It has moved ${pts(w.actual_move!)} a day lately.`} r={rich} />}
+        <Row l="Results before expiry" r={w.results ? day(w.results) : 'None listed yet'} red={!!w.results} />
+        {w.results && <p className="text-xs text-gray-500 mt-1">A premium can look rich because of a result. The stock can jump past the strike overnight.</p>}
+      </div>
+    </>
   )
 }
 
@@ -39,6 +81,7 @@ export default function RealityCheck() {
   const [syms, setSyms] = useState<string[]>([])
   const [typed, setTyped] = useState('')
   const [q, setQ] = useState<{ symbol: string; type: 'CE' | 'PE'; strike: number | null } | null>(null)
+  const [view, setView] = useState<View>('buyer')
   const [c, setC] = useState<Card | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,6 +95,7 @@ export default function RealityCheck() {
   useEffect(() => {
     const p = new URLSearchParams(window.location.search)
     const s = p.get('symbol'), k = Number(p.get('strike'))
+    if (p.get('view') === 'writer') setView('writer')
     if (s) open(s, p.get('type') === 'PE' ? 'PE' : 'CE', k > 0 ? k : null)
     fetch(`${API}/reality-check`).then(r => r.json()).then(j => { if (Array.isArray(j?.names)) setNames(j) }).catch(() => {})
     fetch(`${API}/price-alerts/symbols`).then(r => r.json()).then(j => { if (Array.isArray(j?.symbols)) setSyms(j.symbols) }).catch(() => {})
@@ -61,16 +105,18 @@ export default function RealityCheck() {
     if (!q) return
     let live = true
     setBusy(true); setErr('')
-    fetch(`${API}/reality-check/${encodeURIComponent(q.symbol)}?type=${q.type}${q.strike ? `&strike=${q.strike}` : ''}`)
+    fetch(`${API}/reality-check/${encodeURIComponent(q.symbol)}?type=${q.type}${q.strike ? `&strike=${q.strike}` : ''}${view === 'writer' ? '&view=writer' : ''}`)
       .then(r => r.json())
       .then((j: Card) => { if (!live) return; if (j?.error || !j?.symbol) { setC(null); setErr(j?.error || 'Could not load this stock.') } else setC(j) })
       .catch(() => { if (live) { setC(null); setErr('Could not reach the server. Try again.') } })
       .finally(() => { if (live) setBusy(false) })
     return () => { live = false }
-  }, [q])
+  }, [q, view])
 
   const call = c?.option_type === 'CE'
-  const k = c?.cost
+  const wr = c?.view === 'writer' ? c.writer : undefined
+  const up = call !== !!wr   // which way helps this view: a sold call is helped by a fall
+  const k = wr ? undefined : c?.cost
   const ivHigh = !!(k?.iv_usual && k.iv > k.iv_usual * 1.1)
   const chip = (on: boolean) => `px-3 py-1.5 rounded-lg border text-xs ${on ? 'border-white/40 bg-white/10 text-white' : 'border-gray-800 text-gray-400'}`
 
@@ -79,7 +125,13 @@ export default function RealityCheck() {
       <Navbar />
       <div className="max-w-xl mx-auto px-4 py-5">
         <h1 className="text-lg font-semibold">Reality check <span className="text-xs text-amber-400 font-normal ml-2">PREVIEW</span></h1>
-        <p className="text-xs text-gray-500 mb-4">A signal says something may be happening. This shows what the option needs for it to matter.</p>
+        <p className="text-xs text-gray-500 mb-4">A signal says something may be happening. This shows what the option needs, and what can go wrong.</p>
+        <div className="flex gap-2 mb-3" role="group" aria-label="View">
+          {(['buyer', 'writer'] as const).map(v => (
+            <button key={v} aria-pressed={view === v} onClick={() => { if (v !== view) { setView(v); if (q) setQ({ ...q, strike: null }) } }}
+              className={`flex-1 py-2 rounded-lg border text-sm ${view === v ? 'border-white/40 bg-white/10 text-white' : 'border-gray-800 text-gray-400'}`}>{v === 'buyer' ? 'Option buyer' : 'Option writer'}</button>
+          ))}
+        </div>
 
         <form onSubmit={e => { e.preventDefault(); open(typed, q?.type || 'CE') }} className="flex gap-2 mb-3">
           <input list="rc-symbols" value={typed} onChange={e => setTyped(e.target.value.toUpperCase())} placeholder="Stock, e.g. M&M" aria-label="Stock"
@@ -92,7 +144,7 @@ export default function RealityCheck() {
             <p className="text-xs text-gray-500 mb-2">On Wolves (ADX) and Strike Stealth, {names.date ? day(names.date) : ''}</p>
             <div className="flex flex-wrap gap-2">
               {names.names.slice(0, 16).map(x => (
-                <button key={x.symbol} onClick={() => open(x.symbol, x.direction === 'Bearish' ? 'PE' : 'CE')} className={chip(q?.symbol === x.symbol)}>
+                <button key={x.symbol} onClick={() => open(x.symbol, (x.direction === 'Bearish') !== (view === 'writer') ? 'PE' : 'CE')} className={chip(q?.symbol === x.symbol)}>
                   <span className={x.direction === 'Bearish' ? 'text-red-400' : 'text-emerald-400'}>{x.direction === 'Bearish' ? '▼' : '▲'}</span> {x.symbol}
                 </button>
               ))}
@@ -120,7 +172,7 @@ export default function RealityCheck() {
             </div>
             {c.thin && <p className="mt-3 text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2">Thinly traded: the last price may be old, so read these numbers with care.</p>}
 
-            {k ? (
+            {wr ? <WriterPart c={c} w={wr} /> : k ? (
               <>
                 <div className="mt-4 rounded-lg bg-white/5 p-3">
                   <p className="text-xs text-gray-400">{call ? 'Rise' : 'Fall'} needed in {k.wait_days} day{k.wait_days > 1 ? 's' : ''}, just to hold the premium</p>
@@ -140,21 +192,21 @@ export default function RealityCheck() {
 
             {!!c.levels?.rows.length && (
               <div className="border-t border-gray-800 mt-4 pt-3">
-                <p className="text-sm font-medium mb-1">Has price crossed a {call ? 'high' : 'low'}?</p>
+                <p className="text-sm font-medium mb-1">{wr ? `Has price moved the writer's way?` : `Has price crossed a ${up ? 'high' : 'low'}?`}</p>
                 <p className={`text-xs mb-1 ${c.levels.beyond ? 'text-emerald-400' : 'text-amber-300'}`}>
-                  {c.levels.beyond === 0 ? `In between: not ${call ? 'above' : 'below'} any of these levels.` : `${call ? 'Above' : 'Below'} ${c.levels.beyond} of ${c.levels.rows.length} levels.`}
-                  {c.levels.since && <span className="text-gray-500"> Hour and day {call ? 'high' : 'low'} are from before the {c.levels.since} signal.</span>}
+                  {c.levels.beyond === 0 ? `In between: not ${up ? 'above' : 'below'} any of these levels.` : `${up ? 'Above' : 'Below'} ${c.levels.beyond} of ${c.levels.rows.length} levels.`}
+                  {c.levels.since && <span className="text-gray-500"> Hour and day {up ? 'high' : 'low'} are from before the {c.levels.since} signal.</span>}
                 </p>
                 {c.levels.rows.map(x => (
                   <div key={x.name} className="flex justify-between gap-4 py-1.5 text-sm">
                     <span className="text-gray-400">{x.name} <span className="text-gray-500">{rs(x.level)}</span></span>
                     <span className={`text-right font-medium ${x.beyond ? 'text-emerald-400' : 'text-gray-100'}`}>
-                      {x.beyond ? `✓ ${call ? 'Above' : 'Below'}${x.crossed_at ? `, crossed ${x.crossed_at}` : ''}` : x.points < 0.05 ? 'At the level' : `${pts(x.points)} points away`}
+                      {x.beyond ? `✓ ${up ? 'Above' : 'Below'}${x.crossed_at ? `, crossed ${x.crossed_at}` : ''}` : x.points < 0.05 ? 'At the level' : `${pts(x.points)} points away`}
                       {!x.beyond && x.crossed_at && <span className="block text-xs font-normal text-amber-300">crossed {x.crossed_at}, back inside</span>}
                     </span>
                   </div>
                 ))}
-                {call && <p className="text-xs text-gray-500 mt-1">In 552 past bullish ADX signals, about half never crossed the day&apos;s high afterwards. Two in three of those ended the day lower.</p>}
+                {call && !wr && <p className="text-xs text-gray-500 mt-1">In 552 past bullish ADX signals, about half never crossed the day&apos;s high afterwards. Two in three of those ended the day lower.</p>}
               </div>
             )}
 
@@ -176,7 +228,7 @@ export default function RealityCheck() {
                 {c.signals.some(s => s.cases) && <p className="text-xs text-gray-500 mt-1">On average, the next day was about the same as for any other F&amp;O stock. A signal tells you where to look, not what will happen.</p>}
               </div>
             )}
-            <p className="text-xs text-gray-500 border-t border-gray-800 mt-4 pt-3">Estimates from the latest stored prices, not a forecast. For education only. Not a recommendation.</p>
+            <p className="text-xs text-gray-500 border-t border-gray-800 mt-4 pt-3">{wr && 'A sold option can lose far more than the premium received. '}Estimates from the latest stored prices, not a forecast. For education only. Not a recommendation.</p>
           </div>
         )}
       </div>

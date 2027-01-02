@@ -87,6 +87,13 @@ function PastPart({ name, p }: { name: string; p: Past }) {
   )
 }
 
+// A page opened from a link can ask a moment before the sign-in is ready (two tabs open): try again twice.
+async function getWithRetry(url: string): Promise<Response> {
+  let r = await fetch(url)
+  for (let i = 0; i < 2 && r.status === 401; i++) { await new Promise(f => setTimeout(f, 2000)); r = await fetch(url) }
+  return r
+}
+
 // The same option for someone who sold it.
 function WriterPart({ c, w }: { c: Card; w: Writer }) {
   const it = c.index ? 'index' : 'stock', It = c.index ? 'Index' : 'Stock'
@@ -157,7 +164,7 @@ export default function RealityCheck() {
     if (!q) return
     let live = true
     setBusy(true); setErr('')
-    fetch(`${API}/reality-check/${encodeURIComponent(q.symbol)}?type=${q.type}${q.strike ? `&strike=${q.strike}` : ''}${view === 'writer' ? '&view=writer' : ''}`)
+    getWithRetry(`${API}/reality-check/${encodeURIComponent(q.symbol)}?type=${q.type}${q.strike ? `&strike=${q.strike}` : ''}${view === 'writer' ? '&view=writer' : ''}`)
       .then(r => r.json())
       .then((j: Card) => { if (!live) return; if (j?.error || !j?.symbol) { setC(null); setErr(j?.error || 'Could not load this stock.') } else setC(j) })
       .catch(() => { if (live) { setC(null); setErr('Could not reach the server. Try again.') } })
